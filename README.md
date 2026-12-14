@@ -20,6 +20,256 @@ Mucha gente anota sus cuentas y pendientes a mano, en un cuaderno o de memoria. 
 
 ![Arquitectura de Anótalo](docs/arquitectura.png)
 
+Navegador (web responsiva) → **API Gateway** → **Lambda** → **S3** / **Transcribe** / **Bedrock** → **DynamoDB**
+
+| Orden | Servicio | Para qué |
+|---|---|---|
+| 1 | **Amazon DynamoDB** | Guarda las notas de cada persona y los contadores de límites diarios |
+| 2 | **IAM (roles y políticas)** | Rol de ejecución de la Lambda, con permisos acotados solo a los recursos que necesita |
+| 3 | **AWS Lambda** | Backend: recibe texto o audio, llama a Transcribe y Bedrock, guarda y consulta en DynamoDB |
+| 4 | **Amazon S3** | Guarda el audio temporalmente mientras Transcribe lo procesa; regla de ciclo de vida borra objetos a 1 día |
+| 5 | **Amazon Transcribe** | Convierte la nota de voz en texto |
+| 6 | **Amazon Bedrock (Nova Micro)** | Extrae tipo, persona, valor y fecha del texto |
+| 7 | **Amazon API Gateway (HTTP API)** | Expone la Lambda por HTTPS con CORS habilitado |
+| 8 | **AWS Amplify Hosting** | Publica la web responsiva |
+| 9 | **Amazon CloudWatch** | Logs, métricas y alarmas de Lambda y API Gateway |
+
+## Frontend
+
+La interfaz está construida en **Astro 5** con **Tailwind CSS v4** (salida estática). Diseño fiel al prototipo original, con soporte completo de modo oscuro.
+
+### Páginas y componentes
+
+| Componente | Descripción |
+|---|---|
+| `Sidebar.astro` | Navegación lateral con logo, links y tarjeta "Sin cuenta" |
+| `NuevaNota.astro` | Formulario de texto y botón de grabación de voz |
+| `VenceHoy.astro` | Panel de pendientes que vencen hoy con ícono calendario+reloj |
+| `ListaNotas.astro` | Lista resumida en la vista de Inicio |
+| `VistaMisNotas.astro` | Vista completa con filtros, ordenamiento y paginación |
+| `Preguntar.astro` | Interfaz de consulta de IA centrada en pantalla |
+| `ModalCuaderno.astro` | Modal para copiar/pegar el código del cuaderno |
+
+### Funcionalidades del frontend
+
+- **Filtros en "Mis notas":** Todas / Me deben / Debo / Recordatorios — filtrando en cliente sobre las notas cargadas
+- **Ordenamiento:** Más recientes / Más antiguos / Mayor valor / Menor valor / Próximos a vencer
+- **Paginación:** 20 notas por página con botón "Cargar más" que acumula en caché local
+- **Modo oscuro:** toggle ☀️/🌙 con persistencia en `localStorage` y detección automática de preferencia del sistema
+- **Contador de resultados:** muestra cuántas notas hay por filtro activo
+- **Estado vacío:** mensaje descriptivo cuando un filtro no tiene resultados
+- **Mensajes de error amigables:** traduce los códigos de error del backend a mensajes legibles
+- **Notas de ejemplo:** muestra datos demo cuando el backend no está disponible
+
+### Modo oscuro
+
+El modo oscuro se activa con la clase `.dark` en `<html>` y se gestiona completamente con CSS vía `@variant dark` de Tailwind v4. La preferencia se guarda en `localStorage` bajo la clave `anotalo_dark`. Si no hay preferencia guardada, se detecta automáticamente con `prefers-color-scheme`.
+
+## Backend (Lambda)
+
+### Endpoints
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `POST` | `/notas` | Crea una nota desde texto (pasa por Bedrock para extraer campos) |
+| `POST` | `/notas/audio` | Sube audio a S3 y arranca transcripción |
+| `GET` | `/notas?cursor=<id>` | Lista notas paginadas (20 por página) con cursor opcional |
+| `GET` | `/vence-hoy` | Notas activas con `fecha_vencimiento` = fecha local del cliente |
+| `GET` | `/transcripcion/{job_id}` | Estado del trabajo de transcripción |
+| `POST` | `/preguntas` | Consulta a Bedrock sobre las notas activas del cuaderno |
+| `PATCH` | `/notas/{nota_id}` | Acciones sobre una nota: `confirmar`, `resolver`, `eliminar` |
+| `OPTIONS` | `/{proxy+}` | Preflight CORS — responde antes de validar cuaderno |
+
+### Paginación
+
+`GET /notas` acepta el parámetro `?cursor=<nota_id>` para paginar. Devuelve:
+
+```json
+{
+  "notas": [...],
+  "siguiente_cursor": "1734567890#uuid-...",
+  "total_pagina": 20
+}
+```
+
+Cuando `siguiente_cursor` es `null` no hay más páginas. El frontend acumula las páginas en `window._misNotasCache` y los filtros/ordenamiento actúan sobre todos los datos cargados.
+
+### CORS
+
+Todos los responses incluyen los headers:
+```
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, POST, PATCH, OPTIONS
+Access-Control-Allow-Headers: content-type, x-cuaderno-id, x-fecha-local
+```
+
+Las peticiones `OPTIONS` (preflight) se responden antes de validar el `x-cuaderno-id`, evitando el bloqueo del navegador.
+
+### Modelos de Bedrock
+
+- **Primario:** `us.amazon.nova-micro-v1:0` (el más económico, $0.035/1M tokens de entrada)
+- **Fallback:** `anthropic.claude-3-haiku-20240307-v1:0` (si Nova falla por `ThrottlingException`)
+
+## Modelo de datos (DynamoDB)
+
+Tabla `notas`:
+
+| Campo | Tipo | Para qué |
+|---|---|---|
+| `usuario_id` (PK) | String | Identificador anónimo del navegador |
+| `nota_id` (SK) | String | `timestamp#uuid`, para listar en orden descendente |
+| `tipo` | String | `me_deben` / `debo` / `recordatorio` |
+| `persona` | String (opcional) | Nombre asociado |
+| `detalle` | String | Texto de la nota procesado |
+| `valor` | Number (opcional) | Monto |
+| `fecha_vencimiento` | String `YYYY-MM-DD` (opcional) | Cuándo vence |
+| `estado` | String | `borrador` / `activo` / `resuelto` / `eliminado` |
+| `expira_en` | Number (solo borradores) | TTL: creación + 24h |
+| `creado_en` | String ISO | Timestamp de creación |
+| `origen` | String | `texto` / `audio` / `seed` |
+
+**GSI:** partición `fecha_vencimiento`, ordenamiento `usuario_id`. Lo usa `GET /vence-hoy`.
+
+Tabla `contadores`: límites diarios por cuaderno (`usuario#<id>#<fecha>`), global (`global#<fecha>`) y preguntas (`preguntas#<id>#<fecha>`).
+
+## Infraestructura (Terraform)
+
+```
+infra/
+├── main.tf          # proveedor AWS + etiquetas comunes
+├── dynamodb.tf      # tablas notas y contadores, GSI
+├── iam.tf           # rol Lambda con permisos acotados (Bedrock con resources: *)
+├── lambda.tf        # función Python 3.13 + variables de entorno
+├── apigateway.tf    # HTTP API con CORS, ruta catch-all + ruta OPTIONS explícita
+├── s3.tf            # bucket de audio + ciclo de vida 1 día
+├── cloudwatch.tf    # log groups (retención 7 días) + alarmas
+├── variables.tf     # aws_region, topes diarios
+└── outputs.tf       # api_url, bucket, tablas
+```
+
+Cambios recientes en infra:
+- Ruta `OPTIONS /{proxy+}` explícita en API Gateway para que el preflight CORS no falle
+- IAM Bedrock con `resources = ["*"]` para evitar `AccessDeniedException` con inference profiles
+- Variable `MODELO_FALLBACK` apunta a `anthropic.claude-3-haiku-20240307-v1:0`
+
+## Estructura del repositorio
+
+```
+.
+├── docs/
+│   ├── arquitectura.png                    # diagrama AWS
+│   ├── arquitectura.md                     # decisiones de diseño y contrato API
+│   └── Panel moderno de notas Anótalo.png  # prototipo de diseño del frontend
+├── infra/                    # Terraform
+├── backend/
+│   ├── handler.py            # lambda_handler con paginación y CORS
+│   ├── seed_pruebas.py       # script para insertar notas de prueba en DynamoDB
+│   └── requirements.txt
+└── frontend/
+    ├── package.json          # astro ^5, tailwindcss ^4
+    ├── astro.config.mjs      # output: 'static', plugin tailwindcss vite
+    ├── src/
+    │   ├── pages/
+    │   │   └── index.astro   # página principal + toda la lógica JS
+    │   ├── components/       # Sidebar, NuevaNota, VenceHoy, ListaNotas,
+    │   │                     # Preguntar, VistaMisNotas, ModalCuaderno
+    │   └── styles/
+    │       └── global.css    # Tailwind v4 + modo oscuro con @variant dark
+    └── .env.example          # VITE_API_URL
+```
+
+## Cómo levantar el proyecto
+
+**Requisitos:** Node.js 20+, Python 3.12+, Terraform 1.9+.
+
+**Frontend en local:**
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+# Editar .env: VITE_API_URL=<salida de terraform output api_url>
+npm run dev        # http://localhost:4321
+npm run build      # compila a frontend/dist
+```
+
+**Insertar notas de prueba en DynamoDB:**
+
+```bash
+cd backend
+# Activar el venv primero
+.venv\Scripts\Activate.ps1   # Windows
+source .venv/bin/activate    # macOS/Linux
+
+# El UUID se encuentra en: F12 → Application → Local Storage → anotalo_cuaderno
+python seed_pruebas.py <tu-uuid-del-navegador>
+```
+
+**Infraestructura:**
+
+```bash
+cd infra
+cp terraform.tfvars.example terraform.tfvars   # fijar aws_region=us-east-2
+terraform init
+terraform plan
+terraform apply
+terraform output api_url
+```
+
+## Identidad sin cuenta
+
+El frontend genera un UUID con `crypto.randomUUID()` al primer acceso y lo guarda en `localStorage` como `anotalo_cuaderno`. Viaja en la cabecera `x-cuaderno-id` de cada petición. La Lambda lo usa como clave de partición en DynamoDB — cada cuaderno ve solo sus notas.
+
+La app muestra este UUID como "código de tu cuaderno" para que el usuario pueda recuperar sus notas en otro navegador copiando y pegando el código.
+
+## Límites y protección contra abuso
+
+| Límite | Valor | Mecanismo |
+|---|---|---|
+| Notas por cuaderno/día | 20 | Escritura condicional DynamoDB |
+| Preguntas por cuaderno/día | 30 | Escritura condicional DynamoDB |
+| Notas globales/día | 200 | Escritura condicional DynamoDB |
+| Texto por nota | 500 caracteres | Validación en Lambda |
+| Audio por nota | 60 seg / 4 MB | Validación en Lambda |
+| Requests/seg en API Gateway | 10 (ráfaga 20) | Throttling en stage `prod` |
+
+## Pasos de construcción
+
+- [x] **1. Arquitectura** — `docs/arquitectura.png` y `docs/arquitectura.md`
+- [x] **2. Terraform** — DynamoDB, IAM, S3, Lambda, API Gateway, CloudWatch
+- [x] **3. Lógica de la Lambda** — texto, audio, Bedrock, paginación, CORS
+- [x] **4. Frontend** — Astro 5 + Tailwind v4, diseño fiel al prototipo, modo oscuro, filtros, paginación
+- [ ] **5. Despliegue en Amplify Hosting**
+- [ ] **6. Pruebas de punta a punta**
+- [ ] **7. Video de demo**
+
+## Próximos pasos
+
+- Notificaciones push (Web Push) para pendientes que vencen hoy
+- App móvil nativa
+- Edición de notas desde la interfaz
+
+
+App web donde cualquier persona registra, por voz o por texto, lo que necesita recordar: a quién le debe, quién le debe a usted, y pendientes con fecha. Sin crear cuenta: cada persona tiene su propio cuaderno, identificado por su navegador.
+
+Construido para el [Hackathon AWS de Código Facilito](https://codigofacilito.com/aws/hackathon).
+
+## El problema
+
+Mucha gente anota sus cuentas y pendientes a mano, en un cuaderno o de memoria. Anótalo reemplaza ese cuaderno: se habla o se escribe en lenguaje natural ("le presté 50 mil a Juan, me paga el viernes") y la app entiende, guarda y después responde preguntas ("¿cuánto me debe Juan?").
+
+## Cómo funciona
+
+1. La persona abre la web, graba un audio o escribe una nota.
+2. La API valida los límites y consume el contador diario antes de gastar Transcribe o Bedrock. Si es texto, sigue directo; si es audio, la Lambda lo sube a S3 y arranca un trabajo de Transcribe, y el frontend consulta el estado hasta tener el texto (la Lambda nunca se queda esperando el trabajo).
+3. Un modelo de lenguaje extrae: tipo de nota (me deben / debo / recordatorio), persona, detalle, valor y fecha, y la nota queda guardada en DynamoDB como borrador.
+4. La persona confirma o descarta el borrador (PATCH): confirmarla la pasa a `activo` y descartarla la elimina; los borradores sin confirmar expiran solos a las 24 horas por TTL.
+5. Al abrir la app, muestra lo que vence hoy y responde preguntas sobre los pendientes guardados.
+
+## Arquitectura y servicios de AWS
+
+![Arquitectura de Anótalo](docs/arquitectura.png)
+
 > `docs/arquitectura.png` (el diagrama, con íconos de AWS) y `docs/arquitectura.md` (las decisiones de diseño y el contrato de la API) los genera el agente como primer paso de construcción, antes de escribir infraestructura. Ver abajo.
 
 Navegador (web responsiva) → **API Gateway** → **Lambda** → **S3** / **Transcribe** / **Bedrock** → **DynamoDB**
