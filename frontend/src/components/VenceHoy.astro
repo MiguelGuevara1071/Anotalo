@@ -1,0 +1,38 @@
+---
+// Tarjeta: pendientes que vencen hoy
+---
+<div class="rounded-2xl bg-white shadow-sm border border-purple-50 p-6 flex flex-col min-h-[220px]">
+  <div class="flex items-center justify-between mb-4">
+    <h2 class="flex items-center gap-2 text-base font-semibold text-gray-800">
+      <!-- calendar icon -->
+      <svg class="h-5 w-5 text-purple-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      Vence hoy
+    </h2>
+    <button
+      id="btn-ver-todas"
+      class="flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-purple-600 hover:bg-purple-50 transition"
+    >
+      Ver todas
+      <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+  </div>
+
+  <div id="lista-hoy" class="flex-1 flex flex-col gap-2">
+    <!-- estado de carga inicial -->
+    <div class="flex flex-1 flex-col items-center justify-center gap-2 py-4 text-center">
+      <div class="relative">
+        <svg class="h-20 w-20 text-purple-200" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>
+          <line x1="16" y1="2" x2="16" y2="6"/>
+          <line x1="8" y1="2" x2="8" y2="6"/>
+          <line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <svg class="absolute -right-1 -bottom-1 h-9 w-9 text-purple-300 bg-white rounded-full p-1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <polyline points="12 6 12 12 16 14"/>
+        </svg>
+      </div>
+      <p class="text-sm font-semibold text-gray-600">Cargando…</p>
+    </div>
+  </div>
+</div>

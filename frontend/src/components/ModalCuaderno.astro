@@ -1,0 +1,38 @@
+---
+// Modal: código del cuaderno
+---
+<dialog
+  id="modal-cuaderno"
+  class="rounded-2xl border-0 p-0 shadow-2xl backdrop:bg-black/40 w-[92%] max-w-sm"
+>
+  <div class="p-6">
+    <div class="flex items-center gap-2 mb-1">
+      <!-- key icon -->
+      <svg class="h-4 w-4 text-purple-600" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+      <h3 class="text-sm font-semibold text-gray-900">Código de tu cuaderno</h3>
+    </div>
+    <p class="text-xs text-gray-500 mb-3 leading-relaxed">
+      Cópialo para recuperar tus notas en otro navegador o dispositivo.
+    </p>
+    <textarea
+      id="codigo-txt"
+      rows="2"
+      readonly
+      class="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 p-3 font-mono text-xs text-gray-700 outline-none break-all"
+    ></textarea>
+    <div class="mt-4 flex gap-2 justify-end flex-wrap">
+      <button id="btn-copiar"
+        class="rounded-xl bg-purple-700 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-800 transition">
+        Copiar
+      </button>
+      <button id="btn-pegar"
+        class="rounded-xl border border-gray-200 bg-gray-50 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100 transition">
+        Pegar código
+      </button>
+      <button id="btn-cerrar-modal"
+        class="rounded-xl border border-gray-200 bg-gray-50 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100 transition">
+        Cerrar
+      </button>
+    </div>
+  </div>
+</dialog>

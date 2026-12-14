@@ -28,6 +28,13 @@ resource "aws_apigatewayv2_route" "proxy" {
   target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
 }
 
+# Ruta explícita para preflight CORS (OPTIONS)
+resource "aws_apigatewayv2_route" "options" {
+  api_id    = aws_apigatewayv2_api.api.id
+  route_key = "OPTIONS /{proxy+}"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+}
+
 resource "aws_lambda_permission" "apigw" {
   statement_id  = "permite-apigw"
   action        = "lambda:InvokeFunction"

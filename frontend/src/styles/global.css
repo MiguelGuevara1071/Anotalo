@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+/* ── Habilitar dark mode por clase en Tailwind v4 ─────────────────────── */
+@variant dark (&:where(.dark, .dark *));
+
+/* tokens de diseño */
+@theme {
+  --color-brand:       #5b21b6;
+  --color-brand-light: #7c3aed;
+  --color-brand-soft:  #ede9fe;
+  --color-surface:     #f5f3ff;
+  --font-family-sans: ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html { @apply h-full; }
+
+  body {
+    @apply h-full antialiased;
+    background-color: #eeeaf6;
+    color: #111827;
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+
+  /* ── MODO OSCURO via clase .dark en <html> ───────────────────────────── */
+  html.dark body {
+    background-color: #1a1625 !important;
+    color: #f1f0f7;
+  }
+
+  html.dark #sidebar {
+    background-color: #13101f !important;
+    border-color: #2d2640 !important;
+  }
+
+  /* Todas las tarjetas blancas */
+  html.dark [class*="bg-white"] {
+    background-color: #231e35 !important;
+  }
+
+  html.dark [class*="bg-gray-50"] {
+    background-color: #1e1a2e !important;
+  }
+
+  /* Bordes */
+  html.dark [class*="border-gray-200"],
+  html.dark [class*="border-gray-100"],
+  html.dark [class*="border-purple-50"],
+  html.dark [class*="border-purple-100"] {
+    border-color: #2d2640 !important;
+  }
+
+  /* Textos */
+  html.dark [class*="text-gray-900"] { color: #f1f0f7 !important; }
+  html.dark [class*="text-gray-800"] { color: #e2e0ee !important; }
+  html.dark [class*="text-gray-700"] { color: #c9c5de !important; }
+  html.dark [class*="text-gray-600"] { color: #a89fc0 !important; }
+  html.dark [class*="text-gray-500"] { color: #9289aa !important; }
+  html.dark [class*="text-gray-400"] { color: #7a7191 !important; }
+
+  /* Inputs y textareas */
+  html.dark textarea,
+  html.dark input[type="text"] {
+    background-color: #1e1a2e !important;
+    border-color: #2d2640 !important;
+    color: #f1f0f7 !important;
+  }
+  html.dark textarea::placeholder,
+  html.dark input::placeholder {
+    color: #6b6080 !important;
+  }
+
+  /* Divisores */
+  html.dark [class*="divide-gray"] > * + * {
+    border-color: #2d2640 !important;
+  }
+
+  /* Nav activo */
+  html.dark [class*="bg-purple-100"] {
+    background-color: #2d2050 !important;
+  }
+
+  /* Fondos de iconos por tipo */
+  html.dark [class*="bg-pink-100"]   { background-color: #3d1f2e !important; }
+  html.dark [class*="bg-blue-100"]   { background-color: #1a2540 !important; }
+  html.dark [class*="bg-orange-100"] { background-color: #3d2a10 !important; }
+  html.dark [class*="bg-amber-100"]  { background-color: #3d2a10 !important; }
+  html.dark [class*="bg-green-100"]  { background-color: #102a1a !important; }
+  html.dark [class*="bg-red-50"]     { background-color: #2a1010 !important; }
+
+  /* Botones con borde */
+  html.dark [class*="border-purple-200"] {
+    border-color: #3b2f5e !important;
+  }
+
+  /* Scroll */
+  html.dark ::-webkit-scrollbar-track { background: #1a1625; }
+  html.dark ::-webkit-scrollbar-thumb { background: #3b2f5e; border-radius: 4px; }
+
+  /* Transición general para elementos que cambian */
+  *, *::before, *::after {
+    transition: background-color 0.25s ease, border-color 0.25s ease, color 0.15s ease;
+  }
+}

@@ -9,6 +9,12 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "astro": "^5.0.0"
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^5.0.0",
+    "lucide-react": "^1.91.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/forms": "^0.5.11",
+    "tailwindcss": "^4.3.5"
   }
 }

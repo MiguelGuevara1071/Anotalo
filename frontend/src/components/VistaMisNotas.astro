@@ -1,0 +1,208 @@
+---
+// Vista completa de Mis notas con filtros y ordenamiento
+---
+<div class="max-w-6xl mx-auto">
+  <!-- encabezado -->
+  <div class="mb-8">
+    <h1 class="text-3xl font-bold text-gray-900 mb-2">Mis notas</h1>
+    <p class="text-base text-gray-500">Todas tus notas, deudas y recordatorios en un solo lugar</p>
+  </div>
+
+  <!-- filtros y ordenamiento -->
+  <div class="flex items-center justify-between mb-6 flex-wrap gap-4">
+    <div class="flex items-center gap-2">
+      <button
+        data-filtro="todas"
+        class="btn-filtro px-5 py-2.5 rounded-xl text-sm font-semibold bg-purple-600 text-white shadow-sm transition"
+      >
+        Todas
+      </button>
+      <button
+        data-filtro="me_deben"
+        class="btn-filtro px-5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-purple-50 hover:text-purple-600 transition"
+      >
+        Me deben
+      </button>
+      <button
+        data-filtro="debo"
+        class="btn-filtro px-5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-purple-50 hover:text-purple-600 transition"
+      >
+        Debo
+      </button>
+      <button
+        data-filtro="recordatorio"
+        class="btn-filtro px-5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-purple-50 hover:text-purple-600 transition"
+      >
+        Recordatorios
+      </button>
+    </div>
+
+    <!-- dropdown ordenamiento -->
+    <div class="relative">
+      <button
+        id="btn-orden"
+        class="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
+      >
+        <span id="orden-label">Más recientes</span>
+        <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div id="menu-orden" class="hidden absolute right-0 mt-1 w-44 rounded-xl border border-gray-100 bg-white shadow-lg z-10 overflow-hidden">
+        <button data-orden="recientes" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+          Más recientes
+        </button>
+        <button data-orden="antiguos" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+          Más antiguos
+        </button>
+        <button data-orden="valor_desc" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+          Mayor valor
+        </button>
+        <button data-orden="valor_asc" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+          Menor valor
+        </button>
+        <button data-orden="vence" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+          Próximos a vencer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- contador de resultados -->
+  <p id="contador-notas" class="text-sm text-gray-400 mb-3"></p>
+
+  <!-- lista de notas -->
+  <div class="rounded-2xl bg-white shadow-sm border border-purple-50 p-6">
+    <div id="lista-notas-completa" class="flex flex-col divide-y divide-gray-100">
+      <p class="py-8 text-center text-sm text-gray-400">Cargando…</p>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── estado de filtros ────────────────────────────────────────────────────────
+  let filtroActivo = 'todas';
+  let ordenActivo  = 'recientes';
+
+  const ORDEN_LABELS = {
+    recientes:   'Más recientes',
+    antiguos:    'Más antiguos',
+    valor_desc:  'Mayor valor',
+    valor_asc:   'Menor valor',
+    vence:       'Próximos a vencer',
+  };
+
+  // ── filtrar y ordenar ────────────────────────────────────────────────────────
+  function filtrarYOrdenar(notas) {
+    // filtrar
+    let resultado = filtroActivo === 'todas'
+      ? notas
+      : notas.filter(n => n.tipo === filtroActivo);
+
+    // ordenar
+    resultado = [...resultado].sort((a, b) => {
+      if (ordenActivo === 'recientes') {
+        return (b.creado_en ?? b.nota_id) > (a.creado_en ?? a.nota_id) ? 1 : -1;
+      }
+      if (ordenActivo === 'antiguos') {
+        return (a.creado_en ?? a.nota_id) > (b.creado_en ?? b.nota_id) ? 1 : -1;
+      }
+      if (ordenActivo === 'valor_desc') {
+        return (b.valor ?? -1) - (a.valor ?? -1);
+      }
+      if (ordenActivo === 'valor_asc') {
+        return (a.valor ?? Infinity) - (b.valor ?? Infinity);
+      }
+      if (ordenActivo === 'vence') {
+        const fa = a.fecha_vencimiento ?? '9999';
+        const fb = b.fecha_vencimiento ?? '9999';
+        return fa > fb ? 1 : fa < fb ? -1 : 0;
+      }
+      return 0;
+    });
+
+    return resultado;
+  }
+
+  // ── renderizar ───────────────────────────────────────────────────────────────
+  function renderizarFiltradas(notas) {
+    const lista = document.getElementById('lista-notas-completa');
+    const contador = document.getElementById('contador-notas');
+    if (!lista) return;
+
+    const filtradas = filtrarYOrdenar(notas);
+
+    // actualizar contador
+    if (contador) {
+      const total = filtradas.length;
+      const tipoLabel = { me_deben: 'Me deben', debo: 'Debo', recordatorio: 'Recordatorios', todas: 'notas' };
+      contador.textContent = total === 0
+        ? ''
+        : `${total} ${total === 1 ? 'nota' : (tipoLabel[filtroActivo] ?? 'notas')}`;
+    }
+
+    lista.innerHTML = '';
+
+    if (!filtradas.length) {
+      const labels = { me_deben: 'Me deben', debo: 'Debo', recordatorio: 'Recordatorios' };
+      lista.innerHTML = `
+        <div class="flex flex-col items-center justify-center py-16 gap-3">
+          <svg class="h-12 w-12 text-purple-200" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+          <p class="text-base font-medium text-gray-500">No hay notas de tipo "${labels[filtroActivo] ?? filtroActivo}"</p>
+          <p class="text-sm text-gray-400">Prueba con otro filtro o agrega una nueva nota</p>
+        </div>`;
+      return;
+    }
+
+    // Disparar evento para que index.astro renderice las filas
+    lista.dispatchEvent(new CustomEvent('renderizar-notas', { detail: filtradas, bubbles: true }));
+  }
+
+  // ── botones de filtro ────────────────────────────────────────────────────────
+  document.querySelectorAll('.btn-filtro').forEach(btn => {
+    btn.addEventListener('click', () => {
+      filtroActivo = btn.dataset.filtro;
+
+      // estilos activo/inactivo
+      document.querySelectorAll('.btn-filtro').forEach(b => {
+        const activo = b.dataset.filtro === filtroActivo;
+        b.className = activo
+          ? 'btn-filtro px-5 py-2.5 rounded-xl text-sm font-semibold bg-purple-600 text-white shadow-sm transition'
+          : 'btn-filtro px-5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-purple-50 hover:text-purple-600 transition';
+      });
+
+      // re-renderizar con notas actuales
+      document.getElementById('lista-notas-completa')
+        ?.dispatchEvent(new CustomEvent('aplicar-filtro', { bubbles: true }));
+    });
+  });
+
+  // ── dropdown de orden ────────────────────────────────────────────────────────
+  const btnOrden  = document.getElementById('btn-orden');
+  const menuOrden = document.getElementById('menu-orden');
+
+  btnOrden?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menuOrden?.classList.toggle('hidden');
+  });
+
+  document.addEventListener('click', () => menuOrden?.classList.add('hidden'));
+
+  document.querySelectorAll('.btn-orden').forEach(btn => {
+    btn.addEventListener('click', () => {
+      ordenActivo = btn.dataset.orden;
+      document.getElementById('orden-label').textContent = ORDEN_LABELS[ordenActivo];
+      menuOrden?.classList.add('hidden');
+
+      // resaltar opción activa
+      document.querySelectorAll('.btn-orden').forEach(b => {
+        b.classList.toggle('text-purple-600', b.dataset.orden === ordenActivo);
+        b.classList.toggle('font-semibold', b.dataset.orden === ordenActivo);
+      });
+
+      document.getElementById('lista-notas-completa')
+        ?.dispatchEvent(new CustomEvent('aplicar-filtro', { bubbles: true }));
+    });
+  });
+
+  // exponer función al scope global para que index.astro la use
+  window._misNotasFiltrar = renderizarFiltradas;
+</script>

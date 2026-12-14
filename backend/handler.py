@@ -78,7 +78,12 @@ class ErrorApi(Exception):
 def _respuesta(status, cuerpo):
     return {
         "statusCode": status,
-        "headers": {"Content-Type": "application/json"},
+        "headers": {
+            "Content-Type": "application/json",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+            "Access-Control-Allow-Headers": "content-type, x-cuaderno-id, x-fecha-local",
+        },
         "body": json.dumps(cuerpo, ensure_ascii=False),
     }
 
@@ -430,15 +435,55 @@ def _get_transcripcion(cuaderno, job_id):
     return _respuesta(200, {"estado": "completado", "nota": nota})
 
 
-def _get_notas(cuaderno):
-    respuesta = _notas.query(
-        KeyConditionExpression=Key("usuario_id").eq(cuaderno),
-        ScanIndexForward=False,
-        Limit=50,
-        FilterExpression=Attr("estado").is_in(["borrador", "activo", "resuelto"]),
-    )
-    notas = [_nota_publica(i) for i in respuesta.get("Items", []) if not i["nota_id"].startswith("job#")]
-    return _respuesta(200, {"notas": notas})
+def _get_notas(cuaderno, event=None):
+    # Paginación: el cliente envía ?cursor=<last_nota_id> para la siguiente página
+    PAGE_SIZE = 20
+    params = event.get("queryStringParameters") or {} if event else {}
+    cursor = params.get("cursor")
+
+    kwargs = {
+        "KeyConditionExpression": Key("usuario_id").eq(cuaderno),
+        "ScanIndexForward": False,
+        "Limit": PAGE_SIZE + 10,  # margen para filtrar jobs y eliminados
+        "FilterExpression": Attr("estado").is_in(["borrador", "activo", "resuelto"]),
+    }
+
+    # Si viene cursor, arrancar desde ahí
+    if cursor:
+        kwargs["ExclusiveStartKey"] = {
+            "usuario_id": cuaderno,
+            "nota_id": cursor,
+        }
+
+    todas = []
+    ultimo_key = None
+
+    # Iterar hasta llenar la página o agotar resultados
+    while len(todas) < PAGE_SIZE:
+        respuesta = _notas.query(**kwargs)
+        items = [
+            i for i in respuesta.get("Items", [])
+            if not i["nota_id"].startswith("job#")
+        ]
+        todas.extend(items)
+        ultimo_key = respuesta.get("LastEvaluatedKey")
+
+        if not ultimo_key:
+            break  # no hay más datos
+        # siguiente iteración desde donde quedó
+        kwargs["ExclusiveStartKey"] = ultimo_key
+        kwargs["Limit"] = PAGE_SIZE + 10
+
+    # Cortar exactamente al tamaño de página
+    pagina = todas[:PAGE_SIZE]
+    # El cursor para la siguiente página es el nota_id del último item devuelto
+    siguiente_cursor = pagina[-1]["nota_id"] if len(todas) > PAGE_SIZE else None
+
+    return _respuesta(200, {
+        "notas": [_nota_publica(i) for i in pagina],
+        "siguiente_cursor": siguiente_cursor,
+        "total_pagina": len(pagina),
+    })
 
 
 def _get_vence_hoy(cuaderno, cabeceras):
@@ -543,8 +588,13 @@ def _patch_nota(cuaderno, nota_id, cuerpo):
 
 
 def _despachar(event):
-    cuaderno = _cuaderno(event)
     metodo = event["requestContext"]["http"]["method"].upper()
+
+    # Responder preflight CORS antes de validar cuaderno
+    if metodo == "OPTIONS":
+        return _respuesta(200, {})
+
+    cuaderno = _cuaderno(event)
     cabeceras = event.get("headers") or {}
     # el catch-all ANY /{proxy+} entrega la ruta real en pathParameters.proxy,
     # sin el prefijo del stage que si llevan rawPath y requestContext.http.path
@@ -558,7 +608,7 @@ def _despachar(event):
     if metodo == "POST" and segmentos == ["notas", "audio"]:
         return _post_nota_audio(cuaderno, cuerpo, cabeceras)
     if metodo == "GET" and segmentos == ["notas"]:
-        return _get_notas(cuaderno)
+        return _get_notas(cuaderno, event)
     if metodo == "GET" and segmentos == ["vence-hoy"]:
         return _get_vence_hoy(cuaderno, cabeceras)
     if metodo == "GET" and len(segmentos) == 2 and segmentos[0] == "transcripcion":

@@ -1,20 +1,653 @@
 ---
-// Anótalo — pantalla inicial (paso 4: campo de texto, micrófono y pendientes).
+import '../styles/global.css';
+import Sidebar       from '../components/Sidebar.astro';
+import NuevaNota     from '../components/NuevaNota.astro';
+import VenceHoy      from '../components/VenceHoy.astro';
+import ListaNotas    from '../components/ListaNotas.astro';
+import Preguntar     from '../components/Preguntar.astro';
+import ModalCuaderno from '../components/ModalCuaderno.astro';
+import VistaMisNotas from '../components/VistaMisNotas.astro';
+
 const apiUrl = import.meta.env.VITE_API_URL ?? '';
 ---
 
 <!doctype html>
-<html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Anótalo</title>
-  </head>
-  <body>
-    <main>
-      <h1>Anótalo</h1>
-      <!-- TODO (paso 4): cuaderno identificado por UUID en localStorage,
-           captura de texto y audio, lista de pendientes. -->
+<html lang="es" class="h-full">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Anótalo — Habla, escribe y recuerda</title>
+  <meta name="description" content="Registra a quién le debes, quién te debe y tus pendientes, todo por voz o texto." />
+</head>
+<body class="h-full" style="background-color: #eeeaf6;">
+
+  <Sidebar />
+
+  <!-- hamburguesa mobile -->
+  <button
+    id="btn-menu"
+    aria-label="Abrir menú"
+    class="fixed top-3.5 left-3.5 z-40 flex h-9 w-9 items-center justify-center rounded-xl bg-white shadow-md md:hidden"
+  >
+    <svg class="h-5 w-5 text-gray-600" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+  </button>
+
+  <!-- wrapper con margen para el sidebar -->
+  <div class="md:ml-56 flex flex-col min-h-full">
+
+    <!-- topbar -->
+    <header class="flex items-center justify-between px-6 pt-5 pb-4 md:px-10">
+      <!-- saludo -->
+      <div class="flex items-center gap-3 pl-8 md:pl-0">
+        <span class="text-5xl select-none">👋</span>
+        <div>
+          <h1 class="text-3xl font-bold leading-tight text-gray-900">¡Hola!</h1>
+          <p class="text-sm text-gray-500">¿Qué necesitas recordar hoy?</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-4">
+        <!-- slogan decorativo (solo desktop) -->
+        <p class="hidden lg:block text-purple-600 text-lg font-medium text-right leading-relaxed max-w-[220px]"
+           style="font-family: 'Brush Script MT', 'Segoe Script', 'Comic Sans MS', cursive; font-style: italic;">
+          Anota tus pendientes<br/>de forma fácil y rápida
+        </p>
+
+        <!-- botón modo oscuro -->
+        <button
+          id="btn-dark"
+          aria-label="Cambiar modo"
+          class="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:bg-purple-50 hover:text-purple-600 transition"
+        >
+          <!-- sol (modo claro activo) -->
+          <svg id="icon-sol" class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <!-- luna (modo oscuro activo) -->
+          <svg id="icon-luna" class="h-5 w-5 hidden" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+
+        <!-- botón cuaderno -->
+        <button
+          id="btn-cuaderno"
+          class="flex items-center gap-2 rounded-full border border-purple-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-purple-50 transition"
+        >
+          Tu cuaderno
+          <span class="h-2.5 w-2.5 rounded-full bg-purple-500"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- contenido principal con secciones intercambiables -->
+    <main class="flex-1 px-6 pb-10 md:px-10">
+
+      <!-- SECCIÓN INICIO (default) -->
+      <section id="sec-inicio" data-section="inicio">
+        <!-- fila superior: nueva nota + vence hoy -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+          <NuevaNota />
+          <VenceHoy />
+        </div>
+        <!-- lista completa -->
+        <ListaNotas />
+      </section>
+
+      <!-- SECCIÓN MIS NOTAS -->
+      <section id="sec-mis-notas" data-section="notas" class="hidden">
+        <VistaMisNotas />
+      </section>
+
+      <!-- SECCIÓN PREGUNTAR -->
+      <section id="sec-preguntar" data-section="preguntar" class="hidden flex items-center justify-center">
+        <Preguntar />
+      </section>
+
     </main>
-  </body>
+  </div>
+
+  <ModalCuaderno />
+
+  <!-- ── lógica TS ─────────────────────────────────────────────────── -->
+  <script define:vars={{ apiUrl }}>
+
+  // ── tipos de nota ────────────────────────────────────────────────────────────
+  const TIPO_LABEL = { me_deben: 'Me deben', debo: 'Debo', recordatorio: 'Recordatorio' };
+  const TIPO_ICON  = { me_deben: '🤝', debo: '💳', recordatorio: '🔔' };
+  const TIPO_CHIP  = {
+    me_deben:    'bg-pink-100 text-pink-600',
+    debo:        'bg-blue-100 text-blue-600',
+    recordatorio:'bg-orange-100 text-orange-600',
+  };
+  const TIPO_ICON_BG = {
+    me_deben:    'bg-pink-100',
+    debo:        'bg-blue-100',
+    recordatorio:'bg-orange-100',
+  };
+
+  // ── utils ────────────────────────────────────────────────────────────────────
+  const API = apiUrl || '';
+
+  function cuadernoId() {
+    let id = localStorage.getItem('anotalo_cuaderno');
+    if (!id) { id = crypto.randomUUID(); localStorage.setItem('anotalo_cuaderno', id); }
+    return id;
+  }
+  function fechaLocal() { return new Date().toLocaleDateString('sv'); }
+
+  function hdrs() {
+    return {
+      'Content-Type': 'application/json',
+      'x-cuaderno-id': cuadernoId(),
+      'x-fecha-local': fechaLocal(),
+    };
+  }
+
+  async function apiFetch(metodo, ruta, cuerpo) {
+    const opts = { method: metodo, headers: hdrs() };
+    if (cuerpo !== undefined) opts.body = JSON.stringify(cuerpo);
+    let r;
+    try {
+      r = await fetch(`${API}/${ruta}`, opts);
+    } catch (e) {
+      throw new Error('No se pudo conectar con el servidor. Verifica tu conexión.');
+    }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const codigo = data?.error?.codigo ?? '';
+      const mensaje = data?.error?.mensaje ?? '';
+      // Mensajes amigables por código
+      const mensajes = {
+        'LIMITE_DIARIO':    'Alcanzaste el límite de notas de hoy. Vuelve mañana.',
+        'CUPO_GLOBAL':      'La app alcanzó su cupo de hoy. Intenta mañana.',
+        'CUADERNO_INVALIDO':'Sesión inválida. Recarga la página.',
+        'RUTA_INVALIDA':    'Acción no reconocida.',
+        'ERROR_INTERNO':    'Algo falló en el servidor. Intenta de nuevo.',
+      };
+      const textoError = mensajes[codigo] || mensaje || (r.status === 502 ? 'El servidor no pudo procesar la nota. Intenta de nuevo.' : `Error ${r.status}`);
+      throw Object.assign(new Error(textoError), { codigo, status: r.status });
+    }
+    return data;
+  }
+
+  // ── estado visual ────────────────────────────────────────────────────────────
+  function setEstado(el, msg, tipo = '') {
+    el.textContent = msg;
+    el.className = tipo === 'error' ? 'mt-2 min-h-[1.1rem] text-sm text-red-500'
+                 : tipo === 'ok'    ? 'mt-2 min-h-[1.1rem] text-sm text-green-600'
+                 : 'mt-2 min-h-[1.1rem] text-sm text-gray-400';
+  }
+
+  function spin(btn, label) {
+    btn.disabled = true;
+    btn.dataset.origHtml = btn.innerHTML;
+    btn.innerHTML = `<span class="inline-block h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin mr-1"></span>${label}`;
+  }
+  function unspin(btn) { btn.disabled = false; btn.innerHTML = btn.dataset.origHtml ?? ''; }
+
+  // ── render notas ─────────────────────────────────────────────────────────────
+  function moneda(v) {
+    return new Intl.NumberFormat('es-CO', { style:'currency', currency:'COP', maximumFractionDigits:0 }).format(v);
+  }
+  function fechaCorta(iso) {
+    if (!iso) return null;
+    const [y,m,d] = iso.split('-');
+    const dias  = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+    const meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+    const f = new Date(Number(y), Number(m)-1, Number(d));
+    return `${dias[f.getDay()]}, ${Number(d)} ${meses[Number(m)-1]} ${y}`;
+  }
+
+  function estadoBadge(estado) {
+    if (estado === 'borrador') return `<span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-700">Borrador</span>`;
+    if (estado === 'activo')   return `<span class="rounded-full bg-purple-100 px-3 py-1 text-xs font-medium text-purple-700">Activo</span>`;
+    if (estado === 'resuelto') return `<span class="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-500">Resuelto</span>`;
+    return '';
+  }
+
+  // icono SVG de Lucide inline para acciones
+  const SVG_CHECK = `<svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+  const SVG_TRASH = `<svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+
+  function crearFilaNota(nota, onAccion) {
+    const esBorrador = nota.estado === 'borrador';
+    const fv = nota.fecha_vencimiento;
+    const hoy = fechaLocal();
+    const venceColor = fv && fv < hoy && nota.estado === 'activo'
+      ? 'text-red-500 font-semibold'
+      : 'text-gray-400';
+
+    const div = document.createElement('div');
+    div.dataset.id = nota.nota_id;
+    div.className = `flex items-center gap-4 py-4 ${nota.estado === 'resuelto' ? 'opacity-50' : ''}`;
+    div.innerHTML = `
+      <!-- icono tipo -->
+      <div class="flex-none flex h-11 w-11 items-center justify-center rounded-xl text-xl ${TIPO_ICON_BG[nota.tipo] ?? 'bg-gray-50'}">
+        ${TIPO_ICON[nota.tipo] ?? '📌'}
+      </div>
+
+      <!-- info -->
+      <div class="flex-1 min-w-0">
+        <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+          <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ${TIPO_CHIP[nota.tipo] ?? 'bg-gray-100 text-gray-700'}">
+            ${TIPO_LABEL[nota.tipo] ?? nota.tipo}
+          </span>
+          ${nota.persona ? `<span class="text-sm font-semibold text-gray-800 truncate">${nota.persona}</span>` : ''}
+          ${nota.valor != null ? `<span class="text-sm font-medium text-gray-600">${moneda(nota.valor)}</span>` : ''}
+        </div>
+        <p class="text-sm text-gray-500 truncate">${nota.detalle ?? ''}</p>
+      </div>
+
+      <!-- fecha vencimiento -->
+      <div class="flex-none hidden sm:flex items-center gap-1 text-sm ${venceColor}">
+        <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span>${fv ? fechaCorta(fv) : '—'}</span>
+      </div>
+
+      <!-- estado badge -->
+      <div class="flex-none hidden md:block">${estadoBadge(nota.estado)}</div>
+
+      <!-- acciones -->
+      <div class="flex-none flex items-center gap-1.5">
+        ${esBorrador
+          ? `<button data-accion="confirmar" title="Confirmar borrador"
+               class="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-600 hover:bg-green-200 transition">
+               ${SVG_CHECK}
+             </button>`
+          : nota.estado === 'activo'
+          ? `<button data-accion="resolver" title="Marcar como resuelto"
+               class="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-600 hover:bg-green-200 transition">
+               ${SVG_CHECK}
+             </button>`
+          : ''}
+        <button data-accion="eliminar" title="${esBorrador ? 'Descartar' : 'Eliminar'}"
+          class="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 transition">
+          ${SVG_TRASH}
+        </button>
+      </div>
+    `;
+
+    div.querySelectorAll('[data-accion]').forEach(btn =>
+      btn.addEventListener('click', () => onAccion(nota.nota_id, btn.dataset.accion, div))
+    );
+    return div;
+  }
+
+  function crearTarjetaHoy(nota, onAccion) {
+    const div = document.createElement('div');
+    div.dataset.id = nota.nota_id;
+    div.className = 'flex items-center gap-3 rounded-xl bg-purple-50 border border-purple-100 px-4 py-3';
+    div.innerHTML = `
+      <span class="text-xl">${TIPO_ICON[nota.tipo] ?? '📌'}</span>
+      <div class="flex-1 min-w-0">
+        ${nota.persona ? `<p class="text-sm font-semibold text-gray-800 truncate">${nota.persona}</p>` : ''}
+        <p class="text-xs text-gray-500 truncate">${nota.detalle ?? ''}</p>
+      </div>
+      ${nota.valor != null ? `<span class="text-sm font-bold text-purple-700 shrink-0">${moneda(nota.valor)}</span>` : ''}
+      <button data-accion="resolver" title="Resolver"
+        class="flex h-7 w-7 items-center justify-center rounded-full bg-green-100 text-green-600 hover:bg-green-200 transition shrink-0 text-xs">
+        ${SVG_CHECK}
+      </button>
+    `;
+    div.querySelectorAll('[data-accion]').forEach(btn =>
+      btn.addEventListener('click', () => onAccion(nota.nota_id, btn.dataset.accion, div))
+    );
+    return div;
+  }
+
+  function vacioPanelHoy() {
+    const d = document.createElement('div');
+    d.className = 'flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center';
+    d.innerHTML = `
+      <div class="relative">
+        <svg class="h-20 w-20 text-purple-200" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>
+          <line x1="16" y1="2" x2="16" y2="6"/>
+          <line x1="8" y1="2" x2="8" y2="6"/>
+          <line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <svg class="absolute -right-1 -bottom-1 h-9 w-9 text-purple-300 bg-white rounded-full p-1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <polyline points="12 6 12 12 16 14"/>
+        </svg>
+      </div>
+      <p class="text-base font-semibold text-gray-700">No tienes pendientes para hoy</p>
+      <p class="text-sm text-gray-400">¡Todo al día! 🎉</p>
+    `;
+    return d;
+  }
+
+  // ── carga de datos ────────────────────────────────────────────────────────────
+  const onAccion = async (id, accion, divNota) => {
+    // Si es una nota de ejemplo, solo hacer efecto visual
+    if (id.startsWith('ejemplo-')) {
+      if (accion === 'resolver') {
+        divNota.style.opacity = '0.5';
+        setTimeout(() => divNota.remove(), 300);
+      } else if (accion === 'eliminar') {
+        divNota.style.opacity = '0';
+        setTimeout(() => divNota.remove(), 300);
+      }
+      return;
+    }
+    
+    try {
+      await apiFetch('PATCH', `notas/${encodeURIComponent(id)}`, { accion });
+      await cargarNotas();
+    } catch (e) { alert(e.message); }
+  };
+
+  async function cargarNotas(cursor = null) {
+    const ruta = cursor ? `notas?cursor=${encodeURIComponent(cursor)}` : 'notas';
+    const peticiones = cursor
+      ? [apiFetch('GET', ruta)]
+      : [apiFetch('GET', ruta), apiFetch('GET', 'vence-hoy')];
+
+    const resultados = await Promise.allSettled(peticiones);
+    const resNotas = resultados[0];
+    const resHoy   = resultados[1];
+
+    const notasEjemplo = [
+      { nota_id: 'ejemplo-1', tipo: 'me_deben', persona: 'Juan Pérez', detalle: 'Me debe 50 mil por el préstamo', valor: 50000, fecha_vencimiento: '2025-12-19', estado: 'activo' },
+      { nota_id: 'ejemplo-2', tipo: 'debo', persona: null, detalle: 'Factura de internet', valor: null, fecha_vencimiento: '2025-12-20', estado: 'activo' },
+      { nota_id: 'ejemplo-3', tipo: 'recordatorio', persona: null, detalle: 'Comprar mercado', valor: null, fecha_vencimiento: null, estado: 'activo' }
+    ];
+
+    let notas = [];
+    let siguienteCursor = null;
+    if (resNotas.status === 'fulfilled') {
+      notas = (resNotas.value.notas ?? []).filter(n => n.estado !== 'eliminado');
+      siguienteCursor = resNotas.value.siguiente_cursor ?? null;
+    }
+
+    // Primera carga: usar ejemplos si no hay notas reales
+    if (!cursor) {
+      window._misNotasCache = notas.length > 0 ? notas : notasEjemplo;
+    } else {
+      // Página siguiente: acumular
+      window._misNotasCache = [...(window._misNotasCache ?? []), ...notas];
+    }
+    window._siguienteCursor = siguienteCursor;
+
+    const notasAMostrar = window._misNotasCache;
+
+    // lista en INICIO (solo primera carga)
+    if (!cursor) {
+      const listaNota = document.getElementById('lista-notas');
+      if (listaNota) {
+        listaNota.innerHTML = '';
+        notasAMostrar.forEach(n => listaNota.appendChild(crearFilaNota(n, onAccion)));
+      }
+    }
+
+    // lista en MIS NOTAS con filtros
+    if (window._misNotasFiltrar) {
+      window._misNotasFiltrar(notasAMostrar);
+    }
+
+    // botón cargar más
+    _actualizarBtnCargarMas(siguienteCursor);
+
+    // vence hoy (solo primera carga)
+    if (!cursor) {
+      const listaHoy = document.getElementById('lista-hoy');
+      if (listaHoy) {
+        listaHoy.innerHTML = '';
+        if (resHoy && resHoy.status === 'fulfilled') {
+          const hoy = resHoy.value.notas ?? [];
+          if (!hoy.length) listaHoy.appendChild(vacioPanelHoy());
+          else hoy.forEach(n => listaHoy.appendChild(crearTarjetaHoy(n, onAccion)));
+        } else {
+          listaHoy.appendChild(vacioPanelHoy());
+        }
+      }
+    }
+
+    // eventos de filtrado/renderizado (registrar solo una vez)
+    if (!window._filtrosRegistrados) {
+      window._filtrosRegistrados = true;
+      document.addEventListener('aplicar-filtro', () => {
+        if (window._misNotasCache && window._misNotasFiltrar) {
+          window._misNotasFiltrar(window._misNotasCache);
+        }
+      });
+      document.addEventListener('renderizar-notas', (e) => {
+        const lista = document.getElementById('lista-notas-completa');
+        if (!lista) return;
+        lista.innerHTML = '';
+        e.detail.forEach(n => lista.appendChild(crearFilaNota(n, onAccion)));
+      });
+    }
+  }
+
+  function _actualizarBtnCargarMas(cursor) {
+    let btn = document.getElementById('btn-cargar-mas');
+    const contenedor = document.getElementById('lista-notas-completa')?.parentElement;
+    if (!contenedor) return;
+
+    if (cursor) {
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = 'btn-cargar-mas';
+        btn.className = 'mt-4 w-full py-3 rounded-xl border border-purple-200 text-sm font-medium text-purple-600 hover:bg-purple-50 transition flex items-center justify-center gap-2';
+        contenedor.appendChild(btn);
+      }
+      btn.innerHTML = `
+        <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        Cargar más notas
+      `;
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="inline-block h-4 w-4 rounded-full border-2 border-purple-400 border-t-transparent animate-spin"></span> Cargando…`;
+        await cargarNotas(window._siguienteCursor);
+        btn.disabled = false;
+      };
+      btn.classList.remove('hidden');
+    } else if (btn) {
+      btn.classList.add('hidden');
+    }
+  }
+
+  // ── navegación entre secciones ────────────────────────────────────────────────
+  function activarSeccion(nombre) {
+    document.querySelectorAll('[data-section]').forEach(s => {
+      s.classList.toggle('hidden', s.dataset.section !== nombre);
+    });
+    document.querySelectorAll('[data-nav]').forEach(a => {
+      const esActivo = a.dataset.nav === nombre || (nombre === 'inicio' && a.dataset.nav === 'inicio');
+      a.classList.toggle('bg-purple-100', esActivo);
+      a.classList.toggle('text-purple-700', esActivo);
+      a.classList.toggle('font-semibold', esActivo);
+    });
+  }
+
+  document.querySelectorAll('[data-nav]').forEach(a => {
+    a.addEventListener('click', e => {
+      e.preventDefault();
+      const dest = a.dataset.nav;
+      activarSeccion(dest);
+      cerrarSidebar();
+    });
+  });
+
+  document.getElementById('btn-ver-todas')?.addEventListener('click', () => {
+    activarSeccion('inicio');
+    setTimeout(() => document.getElementById('lista-notas')?.scrollIntoView({ behavior: 'smooth' }), 50);
+  });
+
+  // ── sidebar mobile ────────────────────────────────────────────────────────────
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('sidebar-overlay');
+  function abrirSidebar()  { sidebar?.classList.remove('-translate-x-full'); overlay?.classList.remove('hidden'); }
+  function cerrarSidebar() { sidebar?.classList.add('-translate-x-full');    overlay?.classList.add('hidden'); }
+  document.getElementById('btn-menu')?.addEventListener('click', abrirSidebar);
+  overlay?.addEventListener('click', cerrarSidebar);
+
+  // ── nueva nota texto ──────────────────────────────────────────────────────────
+  const estadoEl = document.getElementById('estado-nota');
+
+  document.getElementById('texto')?.addEventListener('input', e => {
+    document.getElementById('char-count').textContent = `${e.target.value.length} / 500`;
+  });
+
+  document.getElementById('btn-enviar')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-enviar');
+    const texto = document.getElementById('texto').value.trim();
+    if (!texto) { setEstado(estadoEl, 'Escribe algo primero.', 'error'); return; }
+    spin(btn, 'Guardando…');
+    setEstado(estadoEl, '', '');
+    try {
+      const res = await apiFetch('POST', 'notas', { texto });
+      document.getElementById('texto').value = '';
+      document.getElementById('char-count').textContent = '0 / 500';
+      const tipoLabel = { me_deben: 'Me deben', debo: 'Debo', recordatorio: 'Recordatorio' };
+      const tipo = tipoLabel[res.nota?.tipo] ?? 'Nota';
+      setEstado(estadoEl, `✓ ${tipo} guardada como borrador. Confírmala en tu cuaderno.`, 'ok');
+      await cargarNotas();
+    } catch (e) { setEstado(estadoEl, e.message, 'error'); }
+    finally { unspin(btn); }
+  });
+
+  // ── grabar voz ────────────────────────────────────────────────────────────────
+  let mediaRec = null, chunks = [], grabando = false;
+  const btnMic = document.getElementById('btn-mic');
+  const MIC_DEFAULT_HTML = btnMic?.innerHTML ?? '';
+
+  btnMic?.addEventListener('click', async () => {
+    if (!grabando) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const tipo = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+        mediaRec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : {});
+        chunks = [];
+        mediaRec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+        mediaRec.start();
+        grabando = true;
+        btnMic.innerHTML = `<span class="h-2 w-2 rounded-full bg-red-500 animate-pulse"></span> Detener`;
+        btnMic.classList.replace('border-purple-300','border-red-300');
+        btnMic.classList.replace('text-purple-700','text-red-600');
+        setEstado(estadoEl, 'Grabando… pulsa Detener cuando termines.', '');
+      } catch (e) { setEstado(estadoEl, 'Sin acceso al micrófono: ' + e.message, 'error'); }
+    } else {
+      mediaRec.stop();
+      mediaRec.stream.getTracks().forEach(t => t.stop());
+      grabando = false;
+      btnMic.innerHTML = MIC_DEFAULT_HTML;
+      btnMic.classList.replace('border-red-300','border-purple-300');
+      btnMic.classList.replace('text-red-600','text-purple-700');
+      btnMic.disabled = true;
+      setEstado(estadoEl, 'Enviando nota de voz…', '');
+
+      mediaRec.onstop = async () => {
+        try {
+          const blob = new Blob(chunks, { type: mediaRec.mimeType || 'audio/webm' });
+          const formato = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+          const duracion_seg = Math.min(Math.ceil(blob.size / 16000) || 5, 60);
+          const buf = await blob.arrayBuffer();
+          const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+          const { job_id } = await apiFetch('POST', 'notas/audio', { audio_base64: b64, formato, duracion_seg });
+          setEstado(estadoEl, 'Audio enviado. Transcribiendo…', '');
+          btnMic.disabled = false;
+          let intentos = 0;
+          const poll = async () => {
+            intentos++;
+            try {
+              const res = await apiFetch('GET', `transcripcion/${job_id}`);
+              if (res.estado === 'completado') {
+                setEstado(estadoEl, 'Nota de voz guardada. Confírmala.', 'ok');
+                await cargarNotas();
+              } else if (intentos < 40) {
+                setTimeout(poll, 3000);
+              } else {
+                setEstado(estadoEl, 'La transcripción tardó demasiado. Intenta de nuevo.', 'error');
+              }
+            } catch (e) { setEstado(estadoEl, e.message, 'error'); }
+          };
+          setTimeout(poll, 3000);
+        } catch (e) {
+          setEstado(estadoEl, e.message, 'error');
+          btnMic.disabled = false;
+        }
+      };
+    }
+  });
+
+  // ── preguntar ─────────────────────────────────────────────────────────────────
+  document.getElementById('pregunta-txt')?.addEventListener('input', e => {
+    document.getElementById('pregunta-count').textContent = `${e.target.value.length} / 300`;
+  });
+
+  document.getElementById('btn-preguntar')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-preguntar');
+    const txt = document.getElementById('pregunta-txt').value.trim();
+    const box = document.getElementById('respuesta-box');
+    if (!txt) return;
+    spin(btn, 'Consultando…');
+    box.classList.add('hidden');
+    try {
+      const r = await apiFetch('POST', 'preguntas', { texto: txt });
+      box.textContent = r.respuesta;
+      box.classList.remove('hidden');
+    } catch (e) {
+      box.textContent = e.message;
+      box.classList.remove('hidden');
+    } finally { unspin(btn); }
+  });
+
+  // ── modo oscuro ───────────────────────────────────────────────────────────────
+  const btnDark  = document.getElementById('btn-dark');
+  const iconSol  = document.getElementById('icon-sol');
+  const iconLuna = document.getElementById('icon-luna');
+
+  function aplicarModo(oscuro) {
+    document.documentElement.classList.toggle('dark', oscuro);
+    iconSol.classList.toggle('hidden', oscuro);
+    iconLuna.classList.toggle('hidden', !oscuro);
+    localStorage.setItem('anotalo_dark', oscuro ? '1' : '0');
+  }
+
+  // Cargar preferencia guardada (o preferencia del sistema)
+  const guardado = localStorage.getItem('anotalo_dark');
+  const prefiereDark = guardado !== null
+    ? guardado === '1'
+    : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  aplicarModo(prefiereDark);
+
+  btnDark?.addEventListener('click', () => {
+    aplicarModo(!document.documentElement.classList.contains('dark'));
+  });
+
+  // ── modal cuaderno ────────────────────────────────────────────────────────────
+  const modal = document.getElementById('modal-cuaderno');
+  document.getElementById('btn-cuaderno')?.addEventListener('click', () => {
+    document.getElementById('codigo-txt').value = cuadernoId();
+    modal.showModal();
+  });
+  document.getElementById('btn-cerrar-modal')?.addEventListener('click', () => modal.close());
+  document.getElementById('btn-copiar')?.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(cuadernoId()).catch(() => {});
+    const b = document.getElementById('btn-copiar');
+    b.textContent = '¡Copiado!';
+    setTimeout(() => { b.textContent = 'Copiar'; }, 1500);
+  });
+  document.getElementById('btn-pegar')?.addEventListener('click', async () => {
+    const nuevo = prompt('Pega aquí el código de tu cuaderno:');
+    if (!nuevo) return;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nuevo)) {
+      localStorage.setItem('anotalo_cuaderno', nuevo.toLowerCase());
+      modal.close();
+      await cargarNotas();
+    } else {
+      alert('Código no válido. Debe ser un UUID.');
+    }
+  });
+
+  // ── arranque ──────────────────────────────────────────────────────────────────
+  activarSeccion('inicio');
+  cargarNotas();
+  </script>
+
+</body>
 </html>

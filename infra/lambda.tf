@@ -37,7 +37,7 @@ resource "aws_lambda_function" "api" {
       TABLA_CONTADORES = aws_dynamodb_table.contadores.name
       BUCKET_AUDIO     = aws_s3_bucket.audio.bucket
       MODELO_BEDROCK   = "us.amazon.nova-micro-v1:0"
-      MODELO_FALLBACK  = "us.amazon.nova-lite-v1:0"
+      MODELO_FALLBACK  = "anthropic.claude-3-haiku-20240307-v1:0"
       TOPE_NOTAS       = var.tope_notas_por_cuaderno_al_dia
       TOPE_PREGUNTAS   = var.tope_preguntas_por_cuaderno_al_dia
       TOPE_GLOBAL      = var.tope_global_notas_al_dia

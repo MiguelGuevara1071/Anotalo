@@ -1,0 +1,19 @@
+---
+// Tarjeta: lista completa del cuaderno con acciones
+---
+<div class="rounded-2xl bg-white shadow-sm border border-purple-50 p-6">
+  <div class="flex items-center justify-between mb-5">
+    <h2 class="flex items-center gap-2 text-base font-semibold text-gray-800">
+      <!-- clipboard-list icon -->
+      <svg class="h-5 w-5 text-purple-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
+      Mis notas
+    </h2>
+    <button class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 transition">
+      Más recientes
+      <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+  </div>
+  <div id="lista-notas" class="flex flex-col divide-y divide-gray-100">
+    <p class="py-6 text-center text-sm text-gray-400">Cargando…</p>
+  </div>
+</div>

@@ -1,0 +1,40 @@
+---
+// Vista completa de Preguntar (página independiente)
+---
+<div class="w-full max-w-3xl mx-auto py-12 px-6">
+  <!-- encabezado -->
+  <div class="mb-8 text-center">
+    <h1 class="text-3xl font-bold text-gray-900 mb-3 flex items-center justify-center gap-3">
+      <svg class="h-8 w-8 text-purple-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+      Consultar pendientes
+    </h1>
+    <p class="text-base text-gray-500">Pregúntale a la IA sobre tus notas guardadas.</p>
+  </div>
+
+  <!-- tarjeta de pregunta -->
+  <div class="rounded-2xl bg-white shadow-sm border border-purple-50 p-8">
+    <div class="relative">
+      <textarea
+        id="pregunta-txt"
+        rows="4"
+        maxlength="300"
+        placeholder="¿Cuánto me debe Juan?"
+        class="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-5 py-4 pb-8 text-base text-gray-800 placeholder-gray-400 outline-none transition focus:border-purple-400 focus:bg-white focus:ring-2 focus:ring-purple-100"
+      ></textarea>
+      <span id="pregunta-count" class="absolute bottom-3 right-4 text-sm text-gray-400">0 / 300</span>
+    </div>
+
+    <button
+      id="btn-preguntar"
+      class="mt-5 flex items-center justify-center gap-2 w-full rounded-xl bg-purple-700 px-6 py-3.5 text-base font-semibold text-white shadow-sm shadow-purple-200 transition hover:bg-purple-800 active:scale-95 disabled:opacity-50"
+    >
+      <svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      Preguntar
+    </button>
+
+    <div
+      id="respuesta-box"
+      class="mt-6 hidden rounded-xl border border-purple-100 bg-purple-50 px-5 py-4 text-base leading-relaxed text-gray-700"
+    ></div>
+  </div>
+</div>
