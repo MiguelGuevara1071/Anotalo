@@ -1,0 +1,199 @@
+# Anótalo
+
+App web donde cualquier persona registra, por voz o por texto, lo que necesita recordar: a quién le debe, quién le debe a usted, y pendientes con fecha. Sin crear cuenta: cada persona tiene su propio cuaderno, identificado por su navegador.
+
+Construido para el [Hackathon AWS de Código Facilito](https://codigofacilito.com/aws/hackathon).
+
+## El problema
+
+Mucha gente anota sus cuentas y pendientes a mano, en un cuaderno o de memoria. Anótalo reemplaza ese cuaderno: se habla o se escribe en lenguaje natural ("le presté 50 mil a Juan, me paga el viernes") y la app entiende, guarda y después responde preguntas ("¿cuánto me debe Juan?").
+
+## Cómo funciona
+
+1. La persona abre la web, graba un audio o escribe una nota.
+2. Si es texto, sigue directo; si es audio, la Lambda lo sube a S3 y arranca un trabajo de Transcribe, y el frontend consulta el estado hasta tener el texto (la Lambda nunca se queda esperando el trabajo).
+3. Un modelo de lenguaje extrae: tipo de nota (me deben / debo / recordatorio), persona, detalle, valor y fecha.
+4. Se confirma con la persona antes de guardar.
+5. Al abrir la app, muestra lo que vence hoy y responde preguntas sobre los pendientes guardados.
+
+## Arquitectura y servicios de AWS
+
+![Arquitectura de Anótalo](docs/arquitectura.png)
+
+> `docs/arquitectura.png` (el diagrama, con íconos de AWS) y `docs/arquitectura.md` (las decisiones de diseño y el contrato de la API) los genera el agente como primer paso de construcción, antes de escribir infraestructura. Ver abajo.
+
+Navegador (web responsiva) → **API Gateway** → **Lambda** → **S3** / **Transcribe** / **Bedrock** → **DynamoDB**
+
+| Orden | Servicio | Para qué |
+|---|---|---|
+| 1 | **Amazon DynamoDB** | Guarda las notas de cada persona y los contadores de límites diarios (tabla base, todo lo demás depende de ella) |
+| 2 | **IAM (roles y políticas)** | Rol de ejecución de la Lambda, con permisos acotados solo a los recursos que necesita |
+| 3 | **AWS Lambda** | Backend: recibe texto o audio, llama a Transcribe y Bedrock, guarda y consulta en DynamoDB |
+| 4 | **Amazon S3** | Guarda el audio de forma temporal mientras Transcribe lo procesa; una regla de ciclo de vida borra los objetos a 1 día (Transcribe por lotes exige que el medio esté en S3) |
+| 5 | **Amazon Transcribe** | Convierte la nota de voz en texto: la Lambda arranca el trabajo (`start_transcription_job`) contra el objeto en S3 y el frontend consulta el estado hasta que está listo |
+| 6 | **Amazon Bedrock (Nova Micro)** | Extrae tipo, persona, valor y fecha del texto (invocado desde el código de la Lambda) |
+| 7 | **Amazon API Gateway (HTTP API)** | Expone la Lambda por HTTPS a la web, con CORS habilitado |
+| 8 | **AWS Amplify Hosting** | Publica la web responsiva y da el enlace para compartir con el jurado |
+| 9 | **Amazon CloudWatch** | Logs, métricas y alarmas de Lambda y API Gateway |
+
+No se usan EC2, RDS ni OpenSearch, para mantener el costo casi en cero dentro del plan Free.
+
+## Modelo de datos (DynamoDB)
+
+> El código de infraestructura (`infra/dynamodb.tf`) lo genera el agente a partir de esta estructura, como parte del paso 2 de construcción.
+
+Tabla `notas`:
+
+| Campo | Tipo | Para qué |
+|---|---|---|
+| `usuario_id` (clave de partición) | String | Identificador anónimo del navegador — cada quien ve solo lo suyo |
+| `nota_id` (clave de ordenamiento) | String | Único por nota, ej. `timestamp#uuid`, para listarlas en orden (la consulta pide `ScanIndexForward = false` para mostrar las más recientes primero) |
+| `tipo` | String | `me_deben` / `debo` / `recordatorio` |
+| `persona` | String (opcional) | Nombre asociado; vacío si es un recordatorio sin persona |
+| `detalle` | String | El texto de la nota, ya procesado |
+| `valor` | Number (opcional) | Monto; vacío si no aplica |
+| `fecha_vencimiento` | String `YYYY-MM-DD` (opcional) | Cuándo cobrar, pagar o recordar. Si no aplica, el campo **se omite** (no se guarda vacío): DynamoDB no acepta cadena vacía como clave y, sin el atributo, el ítem simplemente no aparece en el GSI, que es justo lo que se quiere |
+| `estado` | String | `activo` / `resuelto` / `eliminado` (borrado lógico) |
+| `creado_en` | String ISO | Cuándo se creó la nota |
+| `origen` | String | `texto` / `audio` |
+
+Solo `usuario_id`, `nota_id` y `fecha_vencimiento` participan como clave; el resto de campos no se declara en Terraform, DynamoDB los acepta sin esquema fijo.
+
+**Índice secundario global (GSI):** partición `fecha_vencimiento`, ordenamiento `usuario_id`. Hoy no se usa, pero deja lista la consulta "qué vence hoy, en toda la base" que necesitarán las notificaciones (ver Próximos pasos) sin tener que migrar datos después.
+
+**Tabla `contadores` (límites diarios):** partición `contador_id` con dos formas de ítem: `usuario#<usuario_id>#<YYYY-MM-DD>` (límite de 20 notas por persona al día) y `global#<YYYY-MM-DD>` (tope total de notas al día en toda la app). La Lambda hace un `UpdateItem` con `ADD valor :uno` y una condición `valor < tope`; si la condición falla, rechaza la nota antes de llamar a Transcribe o Bedrock. Con escrituras condicionales el contador es atómico sin funciones extra y con costo mínimo.
+
+Modo de facturación recomendado: `PAY_PER_REQUEST` (bajo demanda), para no tener que calcular capacidad con un tráfico tan impredecible como el de un hackathon. El cupo siempre gratis de DynamoDB (25 RCU/WCU) solo aplica al modo con capacidad provisionada, no a este; en modo bajo demanda se cobra desde la primera solicitud, pero con el volumen de un hackathon el costo real es de fracciones de centavo, cubierto por los mismos créditos de la cuenta que ya cubren Transcribe y Bedrock.
+
+## Pasos de construcción
+
+- [ ] **1. Arquitectura en `docs/`** — pedirle al agente que genere `docs/arquitectura.png` (diagrama con íconos de AWS) y `docs/arquitectura.md` (decisiones de diseño y contrato de la API: rutas, entradas y salidas), antes de escribir una sola línea de infraestructura.
+- [ ] **2. Terraform (`infra/`)** — DynamoDB (`notas` con su GSI, `contadores`), rol de IAM, bucket S3 temporal con ciclo de vida de borrado a 1 día, Lambda (esqueleto), API Gateway con CORS. Se despliega vacío o con una Lambda mínima primero, para validar que todo conecta. El `provider` de Terraform lleva fija la región asignada del proyecto.
+- [ ] **3. Lógica de la Lambda (`backend/`)** — transcripción de audio, prompt a Bedrock, guardado y consulta en DynamoDB. Se prueba primero con texto, luego con audio.
+- [ ] **4. Frontend (`frontend/`)** — web responsiva con campo de texto, botón de micrófono y pantalla de pendientes. Se conecta al API Gateway ya desplegado.
+- [ ] **5. Despliegue del frontend** — Amplify Hosting conectado al repositorio.
+- [ ] **6. Pruebas de punta a punta** — texto y audio, en computador y en celular.
+- [ ] **7. README, costos y video de demo** — documentar lo construido y grabar la demostración.
+
+## Estructura del repositorio
+
+```
+.
+├── .gitignore                # ignora node_modules, .venv, tfstate, zips de Lambda, .env
+├── docs/
+│   ├── arquitectura.png      # diagrama con íconos de AWS
+│   └── arquitectura.md       # decisiones de diseño y contrato de la API
+├── infra/                    # Terraform
+│   ├── main.tf               # proveedor AWS + etiquetas comunes
+│   ├── dynamodb.tf           # tablas notas y contadores, GSI
+│   ├── iam.tf                # rol de ejecución de la Lambda, permisos acotados
+│   ├── lambda.tf             # función Python + empaquetado con archive_file
+│   ├── apigateway.tf         # HTTP API con CORS y throttling
+│   ├── s3.tf                 # bucket temporal de audio + ciclo de vida de 1 día
+│   ├── cloudwatch.tf         # log groups con retención y alarmas
+│   ├── variables.tf           # aws_region (obligatoria, sin valor por defecto)
+│   ├── outputs.tf            # api_url para el frontend
+│   └── terraform.tfvars.example
+├── backend/                  # código de la Lambda
+│   ├── handler.py            # lambda_handler, nivel de log por LOG_LEVEL
+│   └── requirements.txt      # boto3 empaquetado en el zip
+└── frontend/                 # web responsiva en Astro (salida estática)
+    ├── package.json          # astro ^5, scripts dev/build/preview
+    ├── astro.config.mjs       # output: 'static'
+    ├── tsconfig.json
+    ├── .env.example          # VITE_API_URL (copiar a .env, ignorado por git)
+    └── src/pages/index.astro # pantalla inicial
+```
+
+## Cómo levantar, compilar y desplegar
+
+Antes de aplicar por primera vez: confirmar la región asignada del proyecto en AWS Settings (View all projects > Overview > Additional Info > Region) y verificar que Lambda, API Gateway, DynamoDB, S3, Transcribe, Bedrock con Nova Micro y Amplify Hosting estén disponibles en esa región y habilitados en el plan de la cuenta. Todos los recursos se crean únicamente en esa región.
+
+Requisitos locales: Node.js 20 LTS o superior, Python 3.12+ (la misma versión mayor que el runtime de la Lambda) y Terraform 1.9+.
+
+**Backend (Python de la Lambda) en local:**
+
+```bash
+cd backend
+python -m venv .venv
+# Windows (PowerShell):  .venv\Scripts\Activate.ps1
+# macOS / Linux:         source .venv/bin/activate
+pip install -r requirements.txt
+
+# humo del handler sin desplegar: invoca el handler con un evento vacío
+python -c "from handler import lambda_handler; print(lambda_handler({}, None))"
+```
+
+**Frontend (Astro) en local:**
+
+```bash
+cd frontend
+npm install
+cp .env.example .env      # Windows: Copy-Item .env.example .env
+# editar .env y poner en VITE_API_URL la salida de `terraform output api_url`
+npm run dev               # servidor de desarrollo en http://localhost:4321
+npm run build             # compila a frontend/dist (lo que publica Amplify)
+npm run preview           # sirve el build compilado en local
+```
+
+**Infraestructura (Terraform):**
+
+```bash
+cd infra
+cp terraform.tfvars.example terraform.tfvars   # fijar aws_region con la región asignada
+terraform init
+terraform plan
+terraform apply
+terraform output api_url       # esta URL va al VITE_API_URL del frontend
+```
+
+El frontend se publica por separado en **Amplify Hosting**, conectado al repositorio desde la consola de AWS: al crear la app, directorio base `frontend`, comando de build `npm run build` y directorio de salida `dist`. Cada `git push` a la rama conectada vuelve a desplegar. Para desmontar todo lo creado: `terraform destroy` desde `infra/`.
+
+## Identidad sin cuenta y protección contra abuso
+
+**Decisión de diseño:** la app no pide registro ni login. El objetivo es que el jurado abra el enlace y la pruebe sin fricción; el control de costo y abuso se hace con límites, no con autenticación.
+
+- El frontend genera el identificador del cuaderno con `crypto.randomUUID()` (imposible de adivinar) y lo guarda en `localStorage`; la Lambda lo usa tal cual como clave de partición. El identificador nunca viaja en URLs ni se registra en logs.
+- **Aislamiento en la práctica, no garantía del servidor:** sin cuenta, ninguna API puede verificar quién es el dueño de un identificador. Cualquiera que conozca el UUID de otro cuaderno podría consultarlo. La app se apoya en que el UUID es secreto y no se comparte, y eso se declara como limitación conocida, no como garantía.
+- La app muestra el identificador como **"código de tu cuaderno"**: quien quiera recuperar sus notas en otro navegador lo copia y lo pega. La limitación se convierte en función.
+
+Al ser un enlace público, la app valida y limita antes de llamar a Transcribe o Bedrock:
+
+- **Audio:** máximo 60 segundos y 4 MB por nota (el audio viaja en base64 por API Gateway, que infla el tamaño ~33%, y el payload síncrono de Lambda topea en 6 MB). Solo se aceptan los formatos que soporta Transcribe (webm, mp3, wav, ogg, m4a); cualquier otro se rechaza antes de procesarlo.
+- **Texto:** máximo 500 caracteres por nota.
+- **Límite diario por persona:** 20 notas (audio o texto) por identificador de navegador, contadas con escrituras condicionales en la tabla `contadores` (ver Modelo de datos).
+- **Límite diario global:** tope total de notas al día en toda la app (ítem `global#<fecha>`), para que un enlace compartido de más no agote los créditos de la cuenta.
+- **Tamaño de petición:** API Gateway valida el `content-type` y el tamaño del payload antes de que la petición llegue a la Lambda, así una subida gigante no gasta tiempo de cómputo.
+- **Prompt a Bedrock:** el texto transcrito o escrito por la persona se trata siempre como dato dentro del prompt, nunca como instrucción, para evitar inyección de prompt.
+- **Datos:** sin almacenamiento de información sensible más allá de lo que la persona anota; sin audio persistente (S3 borra los archivos al día) y los logs no guardan el contenido de las notas.
+- **Throttling en API Gateway:** límite de solicitudes por segundo a nivel de infraestructura (no de código), para frenar un script que mande peticiones en ráfaga antes de que lleguen a la Lambda.
+
+## Observabilidad (logs, métricas y alarmas)
+
+Todo se centraliza en **Amazon CloudWatch**:
+
+- **Logs:** Lambda manda sus logs a CloudWatch Logs automáticamente. En API Gateway hay que activar "access logging" en el stage y apuntarlo a un log group. Todos los log groups se crean con `retention_in_days = 7` para no acumular costo de almacenamiento.
+- **Métricas:** Lambda, API Gateway y DynamoDB publican solas invocaciones, errores, duración, throttles y códigos 4xx/5xx, sin instrumentar nada extra.
+- **Alarmas:** sobre esas métricas, con umbral:
+  - Errores en Lambda > 0.
+  - Throttles en Lambda.
+  - 5xx en API Gateway.
+
+### Niveles de log: INFO, DEBUG y ERROR
+
+La Lambda usa el módulo `logging` de Python con nivel configurable por variable de entorno `LOG_LEVEL` (no hardcodeado), para no tener que redesplegar solo para ver más detalle:
+
+- **INFO (por defecto):** eventos de negocio normales, sin datos de más — nota recibida, tipo detectado, nota guardada, respuesta enviada. Es lo que queda prendido en la demo.
+- **DEBUG (para depurar):** agrega el payload recibido, la transcripción cruda de Transcribe y el prompt/respuesta de Bedrock, para rastrear por qué una nota se extrajo mal. Se activa cambiando la variable de entorno de la Lambda, sin tocar código.
+- **ERROR:** fallos al llamar a Transcribe, Bedrock o DynamoDB, con el mensaje de la excepción y el `request_id` de la Lambda para poder buscarlo en CloudWatch Logs. Estos son los que alimentan la alarma de "Errores en Lambda > 0".
+- **WARNING:** intentos bloqueados por los límites de la sección anterior (audio muy largo, texto muy largo, tope diario alcanzado, formato no soportado). Solo registra el motivo del rechazo y un identificador anónimo de sesión, nunca el contenido de la nota, para poder detectar abuso sin guardar datos de la gente.
+
+No se registra el audio ni el texto completo de la nota en los logs (solo duración, tamaño y metadatos), para no inflar el costo de CloudWatch Logs ni guardar datos de más.
+
+**Nota:** que la web sea pública (el enlace que prueba el jurado) y que los logs sean privados son cosas independientes. CloudWatch Logs solo es visible desde la cuenta de AWS; nadie que use la app puede verlos.
+
+## Próximos pasos
+
+- Notificaciones automáticas de pendientes (hoy se muestran solo al abrir la app). Al no haber login, la vía compatible es **Web Push** del navegador (sin correo ni teléfono): EventBridge dispara diario una Lambda que consulta el GSI por `fecha_vencimiento` y envía el push a cada `usuario_id` suscrito.
+- App móvil nativa.
+- Edición y borrado de notas desde la interfaz.

@@ -1,0 +1,2 @@
+# Copiar a terraform.tfvars (ignorado por git) y poner la región asignada del proyecto.
+aws_region = "REEMPLAZAR-POR-LA-REGION-DEL-PROYECTO"

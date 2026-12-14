@@ -1,0 +1,76 @@
+# ---------- Node / Astro (frontend/) ----------
+node_modules/
+frontend/dist/
+frontend/dist-node/
+frontend/.astro/
+*.local
+.npm/
+.eslintcache
+coverage/
+
+# ---------- Variables de entorno (nunca credenciales al repo) ----------
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+!.env.example
+
+# ---------- Python (backend/) ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Artefactos de empaquetado de la Lambda (los genera terraform/build, no van al repo)
+backend/*.zip
+backend/package/
+
+# ---------- Terraform (infra/) ----------
+.terraform/
+.terraform.lock.hcl.info/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.auto.tfvars
+!*.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+plan.out
+tfplan
+
+# ---------- AWS / secretos ----------
+.aws/
+*.pem
+*.p12
+*.key
+
+# ---------- Sistema operativo y editores ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.vscode/
+.idea/
+
+# ---------- Configuración local del agente/IDE (no va al repositorio) ----------
+.kiro/
+.claude/
+.cursor/
+CLAUDE.md.local
+
+# ---------- Logs ----------
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
