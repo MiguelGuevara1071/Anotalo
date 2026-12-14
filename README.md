@@ -11,25 +11,25 @@ Mucha gente anota sus cuentas y pendientes a mano, en un cuaderno o de memoria. 
 ## Cómo funciona
 
 1. La persona abre la web, graba un audio o escribe una nota.
-2. La API valida los límites y consume el contador diario antes de gastar Transcribe o Bedrock. Si es texto sigue directo; si es audio, la Lambda lo sube a S3 y arranca un trabajo de Transcribe, y el frontend consulta el estado hasta tener el texto.
-3. Un modelo de lenguaje extrae: tipo de nota (me deben / debo / recordatorio), persona, detalle, valor y fecha, y la nota queda guardada como borrador.
+2. La API valida los límites y consume el contador diario antes de gastar Transcribe o el LLM. Si es texto sigue directo; si es audio, la Lambda lo sube a S3 y arranca un trabajo de Transcribe, y el frontend consulta el estado hasta tener el texto.
+3. El LLM extrae: tipo de nota (me deben / debo / recordatorio), persona, detalle, valor y fecha, y la nota queda guardada como borrador.
 4. La persona confirma o descarta el borrador (PATCH): confirmarla la pasa a `activo`; los borradores sin confirmar expiran solos a las 24 horas por TTL.
 5. Al abrir la app, muestra lo que vence hoy y responde preguntas sobre los pendientes guardados.
 
 ## Arquitectura y servicios de AWS
 
-![Arquitectura de Anótalo](docs/arquitectura.png)
-
-Navegador → **API Gateway** → **Lambda** → **S3** / **Transcribe** / **Bedrock** → **DynamoDB**
+```
+Navegador → API Gateway → Lambda → S3 / Transcribe / Bedrock → DynamoDB
+```
 
 | # | Servicio | Para qué |
 |---|---|---|
 | 1 | **Amazon DynamoDB** | Notas de cada persona y contadores de límites diarios |
 | 2 | **IAM** | Rol de ejecución de la Lambda con permisos acotados |
-| 3 | **AWS Lambda** | Backend: texto, audio, Bedrock, DynamoDB |
+| 3 | **AWS Lambda** | Backend: texto, audio, LLM, DynamoDB |
 | 4 | **Amazon S3** | Audio temporal mientras Transcribe lo procesa (TTL 1 día) |
 | 5 | **Amazon Transcribe** | Convierte nota de voz en texto |
-| 6 | **Amazon Bedrock** | Extrae tipo, persona, valor y fecha del texto (Nova Micro primario, Claude Haiku fallback) |
+| 6 | **Amazon Bedrock** | Proveedor LLM primario (Nova Micro + fallback Nova Lite) |
 | 7 | **Amazon API Gateway (HTTP API)** | Expone la Lambda por HTTPS con CORS |
 | 8 | **AWS Amplify Hosting** | Publica la web estática |
 | 9 | **Amazon CloudWatch** | Logs, métricas y alarmas |
@@ -39,78 +39,113 @@ Navegador → **API Gateway** → **Lambda** → **S3** / **Transcribe** / **Bed
 ```
 .
 ├── docs/
-│   ├── arquitectura.png                     # diagrama AWS
-│   ├── arquitectura.md                      # decisiones de diseño y contrato API
-│   └── Panel moderno de notas Anótalo.png   # prototipo del frontend
-├── infra/                   # Terraform
-│   ├── main.tf              # proveedor AWS + etiquetas
-│   ├── dynamodb.tf          # tablas notas y contadores, GSI
-│   ├── iam.tf               # rol Lambda (Bedrock con resources: *)
-│   ├── lambda.tf            # función Python 3.13 + variables de entorno
-│   ├── apigateway.tf        # HTTP API con CORS + ruta OPTIONS explícita
-│   ├── s3.tf                # bucket de audio + ciclo de vida 1 día
-│   ├── cloudwatch.tf        # log groups (7 días) + alarmas
-│   ├── variables.tf         # aws_region, topes diarios
-│   ├── outputs.tf           # api_url, bucket, tablas
+│   ├── arquitectura.png
+│   └── arquitectura.md
+├── infra/                        # Terraform
+│   ├── main.tf
+│   ├── dynamodb.tf
+│   ├── iam.tf
+│   ├── lambda.tf                 # empaqueta backend + dependencias en staging
+│   ├── apigateway.tf             # HTTP API con CORS nativo (sin ruta OPTIONS)
+│   ├── s3.tf
+│   ├── cloudwatch.tf
+│   ├── variables.tf              # region, topes diarios, config LLM
+│   ├── outputs.tf
 │   └── terraform.tfvars.example
 ├── backend/
-│   ├── handler.py           # lambda_handler — paginación, CORS, Bedrock
+│   ├── handler.py                # lambda_handler — orquestacion HTTP + DynamoDB
+│   ├── llm.py                    # abstraccion de proveedor LLM (Bedrock/Groq/Gemini)
+│   ├── prompts.py                # prompts de sistema para extraccion y preguntas
+│   ├── transcription.py          # operaciones S3 + Transcribe
 │   └── requirements.txt
+├── scripts/
+│   └── build_lambda.py           # arma el staging con codigo + dependencias Linux
 ├── tests/
-│   ├── seed_pruebas.py      # inserta notas de prueba en DynamoDB
-│   ├── pruebas_locales.py   # smoke tests del handler sin desplegar
+│   ├── test_handler.py           # handler con AWS mockeado y LLM real
+│   ├── test_extraccion.py        # 35 casos: valores, fechas, monedas, tipos
+│   ├── prueba.py                 # prueba interactiva del LLM desde consola
+│   ├── seed_pruebas.py           # inserta notas de prueba en DynamoDB
+│   ├── pruebas_locales.py        # smoke tests de validacion sin desplegar
 │   └── README.md
 └── frontend/
-    ├── public/
-    │   └── favicon.svg      # ícono de la app
-    ├── package.json         # astro ^5, tailwindcss ^4
-    ├── astro.config.mjs     # output: 'static'
     ├── src/
-    │   ├── pages/
-    │   │   └── index.astro  # página principal + lógica JS
-    │   ├── components/      # Sidebar, NuevaNota, VenceHoy, ListaNotas,
-    │   │                    # VistaMisNotas, Preguntar, ModalCuaderno
-    │   └── styles/
-    │       └── global.css   # Tailwind v4 + modo oscuro con @variant dark
-    └── .env.example         # VITE_API_URL
+    │   ├── pages/index.astro
+    │   └── components/
+    ├── package.json              # astro ^5, tailwindcss ^4
+    ├── astro.config.mjs
+    └── .env.example
 ```
 
-## Frontend
+## Backend
 
-Construido en **Astro 5** con **Tailwind CSS v4** (salida estática).
+### Modulos
 
-### Páginas
-
-| Sección | Descripción |
+| Módulo | Responsabilidad |
 |---|---|
-| **Inicio** | Nueva nota (texto/voz), pendientes de hoy, lista resumida |
-| **Mis notas** | Lista completa con filtros, ordenamiento y paginación |
-| **Preguntar** | Consulta en lenguaje natural a la IA sobre tus notas |
-
-### Funcionalidades
-
-- **Filtros:** Todas / Me deben / Debo / Recordatorios
-- **Ordenamiento:** Más recientes / Más antiguos / Mayor valor / Menor valor / Próximos a vencer
-- **Paginación:** 20 notas por página con "Cargar más", acumula en caché local
-- **Modo oscuro:** toggle ☀️/🌙 con persistencia en `localStorage` y detección automática de `prefers-color-scheme`
-- **Favicon SVG** personalizado
-- **Mensajes de error amigables** por código de respuesta del backend
-- **Notas de ejemplo** cuando el backend no está disponible
-
-## Backend (Lambda)
+| `handler.py` | Despacho HTTP, DynamoDB, límites diarios, flujo de negocio |
+| `llm.py` | Abstracción de proveedor LLM con fallback automático entre proveedores |
+| `prompts.py` | Prompts de sistema para extracción de notas y respuesta de preguntas |
+| `transcription.py` | Subida de audio a S3, lanzamiento y consulta de jobs de Transcribe |
 
 ### Endpoints
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/notas` | Crea nota desde texto (Bedrock extrae campos) |
+| `POST` | `/notas` | Crea nota desde texto (LLM extrae campos) |
 | `POST` | `/notas/audio` | Sube audio a S3 y arranca transcripción |
 | `GET` | `/notas?cursor=<id>` | Lista notas paginadas (20 por página) |
 | `GET` | `/vence-hoy` | Notas activas que vencen hoy |
 | `GET` | `/transcripcion/{job_id}` | Estado del trabajo de transcripción |
-| `POST` | `/preguntas` | Consulta a Bedrock sobre notas activas |
+| `POST` | `/preguntas` | Consulta al LLM sobre notas activas |
 | `PATCH` | `/notas/{nota_id}` | Acciones: `confirmar`, `resolver`, `eliminar` |
-| `OPTIONS` | `/{proxy+}` | Preflight CORS (antes de validar cuaderno) |
+
+### LLM y fallback entre proveedores
+
+El módulo `llm.py` implementa un flujo de fallback en dos niveles:
+
+```
+Bedrock nova-micro
+  └── ThrottlingException → Bedrock nova-lite
+        └── AccessDeniedException / agotado → FALLBACK_PROVIDER (Groq / Gemini)
+```
+
+**Variables de entorno** (configuradas desde Terraform o `.env` local):
+
+| Variable | Descripción | Default |
+|---|---|---|
+| `PROVIDER` | Proveedor primario | `bedrock` |
+| `MODEL_NAME` | Modelo primario | `us.amazon.nova-micro-v1:0` |
+| `MODEL_FALLBACK` | Segundo modelo Bedrock (errores transitorios) | `us.amazon.nova-lite-v1:0` |
+| `FALLBACK_PROVIDER` | Proveedor de respaldo si Bedrock falla | _(vacío = sin respaldo)_ |
+| `FALLBACK_MODEL_NAME` | Modelo del proveedor de respaldo | |
+| `FALLBACK_API_KEY` | API key del proveedor de respaldo | |
+| `LLM_MAX_TOKENS` | Límite de tokens de salida | `2000` |
+
+Mientras Bedrock no esté habilitado en la cuenta (o como red de seguridad permanente), se configura Groq en `terraform.tfvars`:
+
+```hcl
+fallback_provider   = "groq"
+fallback_model_name = "openai/gpt-oss-120b"
+fallback_api_key    = "gsk_..."
+```
+
+### Extracción de notas (prompt)
+
+El prompt entiende distintas formas de expresar valores y fechas en español:
+
+**Valores:**
+- Dígitos: `150000`, `150.000`, `150,000`
+- Abreviaturas: `50 mil`, `80k`, `2 millones`, `1.5 millones`, `un millón y medio`
+- Texto: `cincuenta mil`, `doscientos mil`, `un millón`
+
+**Monedas:** ignora el símbolo o nombre de la moneda (COP, MXN, ARS, CLP, USD, PEN, VES) y extrae solo el número.
+
+**Fechas relativas:**
+- `mañana`, `esta semana jueves`, `el próximo viernes`
+- `el lunes` cuando hoy es lunes → semana siguiente
+- `fin de mes`, `el 20 de diciembre`, `2026-12-25`
+
+El prompt incluye el día de semana de la fecha actual para que el modelo calcule correctamente sin ambigüedad.
 
 ### Paginación
 
@@ -124,26 +159,21 @@ Construido en **Astro 5** con **Tailwind CSS v4** (salida estática).
 
 Cuando `siguiente_cursor` es `null` no hay más páginas.
 
-### Modelos de Bedrock
-
-- **Primario:** `us.amazon.nova-micro-v1:0` ($0.035/1M tokens)
-- **Fallback:** `anthropic.claude-3-haiku-20240307-v1:0` (si Nova falla por throttling)
-
 ## Modelo de datos (DynamoDB)
 
 Tabla `notas`:
 
 | Campo | Tipo | Para qué |
 |---|---|---|
-| `usuario_id` (PK) | String | UUID del navegador — cada cuaderno ve solo sus notas |
+| `usuario_id` (PK) | String | UUID del navegador |
 | `nota_id` (SK) | String | `timestamp#uuid` para orden descendente |
 | `tipo` | String | `me_deben` / `debo` / `recordatorio` |
 | `persona` | String? | Nombre asociado |
-| `detalle` | String | Texto procesado |
-| `valor` | Number? | Monto |
+| `detalle` | String | Resumen procesado |
+| `valor` | Number? | Monto numérico |
 | `fecha_vencimiento` | String? | `YYYY-MM-DD` |
 | `estado` | String | `borrador` / `activo` / `resuelto` / `eliminado` |
-| `expira_en` | Number? | TTL solo en borradores (creación + 24h) |
+| `expira_en` | Number? | TTL solo en borradores (24h) |
 | `creado_en` | String | ISO timestamp |
 | `origen` | String | `texto` / `audio` / `seed` |
 
@@ -162,21 +192,32 @@ Tabla `contadores`: ítems `usuario#<id>#<fecha>`, `global#<fecha>`, `preguntas#
 | Audio por nota | 60 seg / 4 MB | Validación en Lambda |
 | Requests/seg en API Gateway | 10 (ráfaga 20) | Throttling en stage `prod` |
 
+## Frontend
+
+Construido en **Astro 5** con **Tailwind CSS v4** (salida estática).
+
+| Sección | Descripción |
+|---|---|
+| **Inicio** | Nueva nota (texto/voz), pendientes de hoy, lista resumida |
+| **Mis notas** | Lista completa con filtros, ordenamiento y paginación |
+| **Preguntar** | Consulta en lenguaje natural a la IA sobre tus notas |
+
+Funcionalidades: filtros por tipo, ordenamiento, paginación con caché local, modo oscuro con persistencia, mensajes de error por código de respuesta.
+
 ## Cómo levantar el proyecto
 
 **Requisitos:** Node.js 20+, Python 3.12+, Terraform 1.9+.
 
-**Frontend:**
+**Frontend local:**
 
 ```bash
 cd frontend
 npm install
 cp .env.example .env   # poner VITE_API_URL con la salida de terraform output api_url
 npm run dev            # http://localhost:4321
-npm run build          # compila a frontend/dist
 ```
 
-**Backend (venv local):**
+**Backend (entorno local):**
 
 ```bash
 cd backend
@@ -186,45 +227,73 @@ source .venv/bin/activate    # macOS/Linux
 pip install -r requirements.txt
 ```
 
-**Notas de prueba en DynamoDB:**
+Configurar `backend/.env`:
 
-```bash
-cd tests
-# UUID en: F12 → Application → Local Storage → anotalo_cuaderno
-python seed_pruebas.py <tu-uuid>
-```
+```env
+PROVIDER=groq
+MODEL_NAME=openai/gpt-oss-120b
+API_KEY=gsk_...
 
-**Smoke tests del handler:**
-
-```bash
-cd tests
-python pruebas_locales.py
+# Opcional: proveedor de respaldo
+FALLBACK_PROVIDER=
+FALLBACK_MODEL_NAME=
+FALLBACK_API_KEY=
 ```
 
 **Infraestructura:**
 
 ```bash
 cd infra
-cp terraform.tfvars.example terraform.tfvars   # aws_region=us-east-2
+cp terraform.tfvars.example terraform.tfvars
+# Editar: aws_region, fallback_provider, fallback_model_name, fallback_api_key
 terraform init && terraform plan && terraform apply
 terraform output api_url
 ```
 
+Terraform arma automáticamente el zip de la Lambda con `scripts/build_lambda.py` al detectar cambios en el backend o en `requirements.txt`. Instala las dependencias con wheels de Linux/Python 3.13 para compatibilidad con el runtime.
+
+## Tests
+
+```bash
+cd tests
+
+# Handler completo con AWS mockeado y LLM real (4 casos)
+python test_handler.py
+
+# Extraccion de valores, fechas y monedas (35 casos)
+python test_extraccion.py
+
+# Prueba interactiva desde consola
+python prueba.py
+
+# Insertar notas de prueba en DynamoDB
+# UUID en: F12 → Application → Local Storage → anotalo_cuaderno
+python seed_pruebas.py <cuaderno_id>
+```
+
+`test_extraccion.py` cubre:
+- Valores en dígitos, abreviaturas (`50 mil`, `80k`, `2 millones`) y texto escrito (`cincuenta mil`, `un millón y medio`)
+- Monedas de 8 países (COP, MXN, ARS, CLP, USD, PEN, VES)
+- Fechas relativas: `mañana`, días de semana, `fin de mes`, fechas exactas
+- Los tres tipos de nota
+- Casos combinados
+
 ## Identidad sin cuenta
 
-El frontend genera un UUID con `crypto.randomUUID()` al primer acceso, lo guarda en `localStorage` como `anotalo_cuaderno` y lo envía en la cabecera `x-cuaderno-id`. La Lambda lo usa como clave de partición — cada cuaderno ve solo sus notas.
-
-La app expone este UUID como "código de tu cuaderno" para recuperar las notas en otro navegador.
+El frontend genera un UUID con `crypto.randomUUID()` al primer acceso, lo guarda en `localStorage` como `anotalo_cuaderno` y lo envía en la cabecera `x-cuaderno-id`. La Lambda lo usa como clave de partición — cada cuaderno ve solo sus notas. El UUID se puede compartir para acceder desde otro navegador.
 
 ## Pasos de construcción
 
-- [x] **1. Arquitectura** — `docs/arquitectura.png` y `docs/arquitectura.md`
-- [x] **2. Terraform** — DynamoDB, IAM, S3, Lambda, API Gateway, CloudWatch
-- [x] **3. Lambda** — texto, audio, Bedrock, paginación, CORS
-- [x] **4. Frontend** — Astro 5 + Tailwind v4, prototipo fiel, modo oscuro, filtros, paginación, favicon
-- [ ] **5. Despliegue en Amplify Hosting**
-- [ ] **6. Pruebas de punta a punta**
-- [ ] **7. Video de demo**
+- [x] Arquitectura — `docs/arquitectura.md`
+- [x] Terraform — DynamoDB, IAM, S3, Lambda, API Gateway, CloudWatch
+- [x] Backend modular — `handler`, `llm`, `prompts`, `transcription`
+- [x] Fallback LLM — Bedrock primario → Groq/Gemini como respaldo configurable
+- [x] Prompt mejorado — valores en texto y abreviaturas, fechas relativas con día de semana
+- [x] Empaquetado automático — `scripts/build_lambda.py` con wheels Linux en Terraform
+- [x] Frontend — Astro 5 + Tailwind v4, modo oscuro, filtros, paginación
+- [x] Tests — 35 casos de extracción + handler con AWS mockeado
+- [ ] Despliegue en Amplify Hosting
+- [ ] Video de demo
 
 ## Próximos pasos
 

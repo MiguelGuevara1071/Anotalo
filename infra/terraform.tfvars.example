@@ -1,2 +1,12 @@
-# Copiar a terraform.tfvars (ignorado por git) y poner la región asignada del proyecto.
+# Copiar a terraform.tfvars (ignorado por git) y completar los valores.
 aws_region = "REEMPLAZAR-POR-LA-REGION-DEL-PROYECTO"
+
+# LLM primario — Bedrock por defecto, sin cambios necesarios en produccion.
+# llm_provider       = "bedrock"
+# llm_model_name     = "us.amazon.nova-micro-v1:0"
+# llm_model_fallback = "us.amazon.nova-lite-v1:0"
+
+# LLM de respaldo permanente — entra si Bedrock falla por cualquier razon.
+# fallback_provider   = "groq"
+# fallback_model_name = "openai/gpt-oss-120b"
+# fallback_api_key    = "gsk_..."

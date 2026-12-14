@@ -1,3 +1,6 @@
 # El runtime administrado de Lambda ya incluye boto3, pero se empaqueta una
 # versión actual para garantizar las APIs recientes de Transcribe y Bedrock.
 boto3
+groq
+python-dotenv
+tzdata

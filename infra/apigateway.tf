@@ -22,16 +22,11 @@ resource "aws_apigatewayv2_integration" "lambda" {
 }
 
 # Una sola ruta catch-all: la Lambda despacha por ruta y método.
+# OPTIONS no necesita ruta explícita: el cors_configuration del API
+# responde el preflight directamente sin pasar por la Lambda.
 resource "aws_apigatewayv2_route" "proxy" {
   api_id    = aws_apigatewayv2_api.api.id
   route_key = "ANY /{proxy+}"
-  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
-}
-
-# Ruta explícita para preflight CORS (OPTIONS)
-resource "aws_apigatewayv2_route" "options" {
-  api_id    = aws_apigatewayv2_api.api.id
-  route_key = "OPTIONS /{proxy+}"
   target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
 }
 
