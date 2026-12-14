@@ -67,3 +67,21 @@ variable "fallback_api_key" {
   default     = ""
   sensitive   = true
 }
+
+# ------------------------------------------------------------------
+# CORS
+# ------------------------------------------------------------------
+
+variable "frontend_origins" {
+  description = <<-EOT
+    Orígenes permitidos para CORS.
+    - Prod:  https://anotalo.amplify.app              (fijo, nunca cambia)
+    - Dev:   https://preview-3v4n--anotalo.amplify.app (fijo por branch)
+    - Local: http://localhost:4321                     (solo en tfvars local, no en CI/CD)
+    API Gateway HTTP API no soporta wildcards en CORS, así que cada
+    origen se lista explícitamente. Si en el futuro se necesitan PR
+    previews dinámicos, resolver con un Lambda authorizer.
+  EOT
+  type        = list(string)
+  default     = ["https://anotalo.amplify.app"]
+}

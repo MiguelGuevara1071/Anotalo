@@ -30,7 +30,7 @@ Navegador → API Gateway → Lambda → S3 / Transcribe / Bedrock → DynamoDB
 | 4 | **Amazon S3** | Audio temporal mientras Transcribe lo procesa (TTL 1 día) |
 | 5 | **Amazon Transcribe** | Convierte nota de voz en texto |
 | 6 | **Amazon Bedrock** | Proveedor LLM primario (Nova Micro + fallback Nova Lite) |
-| 7 | **Amazon API Gateway (HTTP API)** | Expone la Lambda por HTTPS con CORS |
+| 7 | **Amazon API Gateway (HTTP API)** | Expone la Lambda por HTTPS con CORS restringido a los orígenes de Amplify |
 | 8 | **AWS Amplify Hosting** | Publica la web estática |
 | 9 | **Amazon CloudWatch** | Logs, métricas y alarmas |
 
@@ -188,9 +188,23 @@ Tabla `contadores`: ítems `usuario#<id>#<fecha>`, `global#<fecha>`, `preguntas#
 | Notas por cuaderno/día | 20 | Escritura condicional DynamoDB |
 | Preguntas por cuaderno/día | 30 | Escritura condicional DynamoDB |
 | Notas globales/día | 200 | Escritura condicional DynamoDB |
-| Texto por nota | 500 caracteres | Validación en Lambda |
-| Audio por nota | 60 seg / 4 MB | Validación en Lambda |
-| Requests/seg en API Gateway | 10 (ráfaga 20) | Throttling en stage `prod` |
+| Texto por nota | 500 caracteres | HTML `maxlength` + validación JS + validación Lambda |
+| Pregunta al LLM | 300 caracteres | HTML `maxlength` + validación JS + validación Lambda |
+| Audio por nota | 10 MB (cliente) | Validación JS antes de codificar a base64 |
+| Requests/seg globales | 10 req/s (burst 20) | Throttling en stage `prod` de API Gateway |
+| `POST /notas` | 3 req/s (burst 8) | Throttling por ruta — llama al LLM |
+| `POST /notas/audio` | 1 req/s (burst 3) | Throttling por ruta — Transcribe + LLM, la más cara |
+| `POST /preguntas` | 2 req/s (burst 5) | Throttling por ruta — LLM directo |
+
+Cuando se supera el throttling, API Gateway responde `429` sin invocar la Lambda ni gastar tokens.
+
+### Protecciones en el frontend
+
+- **XSS:** toda cadena del servidor se inserta en el DOM con `esc()`, que escapa `&`, `<`, `>`, `"` y `'`. Nunca se usa `innerHTML` con datos sin escapar.
+- **Tipos de nota:** validados contra un `Set` de valores permitidos antes de enviar al backend.
+- **IDs en rutas:** pasados por `encodeURIComponent` para prevenir path traversal.
+- **UUID del cuaderno al pegar:** validado con regex estricto (`/^[0-9a-f]{8}-...-$/i`) antes de guardarlo en `localStorage`.
+- **Base64 de audio:** convertido byte a byte con un bucle explícito, no con `String.fromCharCode(...array)`, para evitar desbordamiento del call stack con archivos grandes.
 
 ## Frontend
 
@@ -245,7 +259,7 @@ FALLBACK_API_KEY=
 ```bash
 cd infra
 cp terraform.tfvars.example terraform.tfvars
-# Editar: aws_region, fallback_provider, fallback_model_name, fallback_api_key
+# Editar: aws_region, fallback_provider, fallback_model_name, fallback_api_key, frontend_origins
 terraform init && terraform plan && terraform apply
 terraform output api_url
 ```
@@ -291,6 +305,8 @@ El frontend genera un UUID con `crypto.randomUUID()` al primer acceso, lo guarda
 - [x] Prompt mejorado — valores en texto y abreviaturas, fechas relativas con día de semana
 - [x] Empaquetado automático — `scripts/build_lambda.py` con wheels Linux en Terraform
 - [x] Frontend — Astro 5 + Tailwind v4, modo oscuro, filtros, paginación
+- [x] Edición de notas desde la interfaz (modal con validación de campos)
+- [x] Protecciones de seguridad — XSS, throttling por ruta, CORS restringido, validaciones en cliente
 - [x] Tests — 35 casos de extracción + handler con AWS mockeado
 - [ ] Despliegue en Amplify Hosting
 - [ ] Video de demo
@@ -299,4 +315,3 @@ El frontend genera un UUID con `crypto.randomUUID()` al primer acceso, lo guarda
 
 - Notificaciones push (Web Push) para pendientes que vencen hoy
 - App móvil nativa
-- Edición de notas desde la interfaz

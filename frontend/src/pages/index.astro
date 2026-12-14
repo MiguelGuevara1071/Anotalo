@@ -110,6 +110,66 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
     </main>
   </div>
 
+  <!-- ── modal edición ──────────────────────────────────────────────── -->
+  <div id="modal-editar" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background:rgba(0,0,0,0.4)">
+    <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-gray-900">
+      <h2 class="mb-4 text-lg font-bold text-gray-800 dark:text-gray-100">Editar nota</h2>
+
+      <div class="space-y-3">
+        <!-- tipo -->
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-500 uppercase tracking-wide">Tipo</label>
+          <select id="edit-tipo" class="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100">
+            <option value="me_deben">Me deben</option>
+            <option value="debo">Debo</option>
+            <option value="recordatorio">Recordatorio</option>
+          </select>
+        </div>
+
+        <!-- persona -->
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-500 uppercase tracking-wide">Persona</label>
+          <input id="edit-persona" type="text" placeholder="Nombre (opcional)"
+            class="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100" />
+        </div>
+
+        <!-- detalle -->
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-500 uppercase tracking-wide">Detalle</label>
+          <input id="edit-detalle" type="text" maxlength="500" placeholder="Descripción de la nota"
+            class="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100" />
+        </div>
+
+        <!-- valor -->
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-500 uppercase tracking-wide">Valor</label>
+          <input id="edit-valor" type="number" min="0" placeholder="Monto (opcional)"
+            class="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100" />
+        </div>
+
+        <!-- fecha -->
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-500 uppercase tracking-wide">Fecha de vencimiento</label>
+          <input id="edit-fecha" type="date"
+            class="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100" />
+        </div>
+      </div>
+
+      <p id="edit-error" class="mt-2 hidden text-xs text-red-500"></p>
+
+      <div class="mt-5 flex justify-end gap-2">
+        <button id="btn-edit-cancelar"
+          class="rounded-full border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 transition">
+          Cancelar
+        </button>
+        <button id="btn-edit-guardar"
+          class="rounded-full bg-purple-600 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-700 transition">
+          Guardar cambios
+        </button>
+      </div>
+    </div>
+  </div>
+
   <ModalCuaderno />
 
   <!-- ── lógica TS ─────────────────────────────────────────────────── -->
@@ -117,6 +177,49 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
 
   // ── tipos de nota ────────────────────────────────────────────────────────────
   const TIPO_LABEL = { me_deben: 'Me deben', debo: 'Debo', recordatorio: 'Recordatorio' };
+
+  // ── seguridad: escape de HTML ─────────────────────────────────────────────────
+  // Toda cadena que provenga del servidor y se inserte en innerHTML DEBE pasar por esc().
+  // Previene XSS: si una nota contiene <script> o atributos on*, queda como texto plano.
+  function esc(str) {
+    if (str == null) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#x27;');
+  }
+
+  // ── validacion de campos ──────────────────────────────────────────────────────
+  const TEXTO_MAX    = 500;
+  const PREGUNTA_MAX = 300;
+  const VALOR_MAX    = 999_999_999;
+  const FECHA_RE     = /^\d{4}-\d{2}-\d{2}$/;
+  const TIPOS_VALIDOS = new Set(['me_deben', 'debo', 'recordatorio']);
+
+  function validarTextoNota(texto) {
+    if (!texto) return 'Escribe algo primero.';
+    if (texto.length > TEXTO_MAX) return `La nota no puede superar los ${TEXTO_MAX} caracteres.`;
+    return null;
+  }
+
+  function validarPregunta(texto) {
+    if (!texto) return 'Escribe una pregunta primero.';
+    if (texto.length > PREGUNTA_MAX) return `La pregunta no puede superar los ${PREGUNTA_MAX} caracteres.`;
+    return null;
+  }
+
+  function validarCamposEdicion({ tipo, detalle, valor, fecha_vencimiento }) {
+    if (!TIPOS_VALIDOS.has(tipo)) return 'Tipo de nota no válido.';
+    if (!detalle || detalle.length < 1) return 'El detalle no puede estar vacío.';
+    if (detalle.length > TEXTO_MAX) return `El detalle no puede superar los ${TEXTO_MAX} caracteres.`;
+    if (valor !== null && valor !== '' && (isNaN(valor) || valor < 0 || valor > VALOR_MAX))
+      return `El valor debe ser un número entre 0 y ${VALOR_MAX.toLocaleString()}.`;
+    if (fecha_vencimiento && !FECHA_RE.test(fecha_vencimiento))
+      return 'Formato de fecha inválido.';
+    return null;
+  }
   const TIPO_ICON  = { me_deben: '🤝', debo: '💳', recordatorio: '🔔' };
   const TIPO_CHIP  = {
     me_deben:    'bg-pink-100 text-pink-600',
@@ -210,8 +313,9 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
   }
 
   // icono SVG de Lucide inline para acciones
-  const SVG_CHECK = `<svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
-  const SVG_TRASH = `<svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+  const SVG_CHECK  = `<svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+  const SVG_TRASH  = `<svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+  const SVG_PENCIL = `<svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`;
 
   function crearFilaNota(nota, onAccion) {
     const esBorrador = nota.estado === 'borrador';
@@ -236,10 +340,10 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
           <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ${TIPO_CHIP[nota.tipo] ?? 'bg-gray-100 text-gray-700'}">
             ${TIPO_LABEL[nota.tipo] ?? nota.tipo}
           </span>
-          ${nota.persona ? `<span class="text-sm font-semibold text-gray-800 truncate">${nota.persona}</span>` : ''}
+          ${nota.persona ? `<span class="text-sm font-semibold text-gray-800 truncate">${esc(nota.persona)}</span>` : ''}
           ${nota.valor != null ? `<span class="text-sm font-medium text-gray-600">${moneda(nota.valor)}</span>` : ''}
         </div>
-        <p class="text-sm text-gray-500 truncate">${nota.detalle ?? ''}</p>
+        <p class="text-sm text-gray-500 truncate">${esc(nota.detalle ?? '')}</p>
       </div>
 
       <!-- fecha vencimiento -->
@@ -249,19 +353,25 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
       </div>
 
       <!-- estado badge -->
-      <div class="flex-none hidden md:block">${estadoBadge(nota.estado)}</div>
+      <div class="flex-none">${estadoBadge(nota.estado)}</div>
 
       <!-- acciones -->
       <div class="flex-none flex items-center gap-1.5">
         ${esBorrador
-          ? `<button data-accion="confirmar" title="Confirmar borrador"
-               class="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-600 hover:bg-green-200 transition">
-               ${SVG_CHECK}
+          ? `<button data-accion="confirmar" title="Confirmar nota"
+               class="flex items-center gap-1.5 h-8 px-3 rounded-full bg-green-100 text-green-700 hover:bg-green-200 transition text-xs font-semibold">
+               ${SVG_CHECK}<span>Confirmar</span>
              </button>`
           : nota.estado === 'activo'
           ? `<button data-accion="resolver" title="Marcar como resuelto"
                class="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-600 hover:bg-green-200 transition">
                ${SVG_CHECK}
+             </button>`
+          : ''}
+        ${(esBorrador || nota.estado === 'activo')
+          ? `<button data-accion="editar" title="Editar nota"
+               class="flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-blue-500 hover:bg-blue-100 transition">
+               ${SVG_PENCIL}
              </button>`
           : ''}
         <button data-accion="eliminar" title="${esBorrador ? 'Descartar' : 'Eliminar'}"
@@ -272,7 +382,7 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
     `;
 
     div.querySelectorAll('[data-accion]').forEach(btn =>
-      btn.addEventListener('click', () => onAccion(nota.nota_id, btn.dataset.accion, div))
+      btn.addEventListener('click', () => onAccion(nota.nota_id, btn.dataset.accion, div, nota))
     );
     return div;
   }
@@ -284,8 +394,8 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
     div.innerHTML = `
       <span class="text-xl">${TIPO_ICON[nota.tipo] ?? '📌'}</span>
       <div class="flex-1 min-w-0">
-        ${nota.persona ? `<p class="text-sm font-semibold text-gray-800 truncate">${nota.persona}</p>` : ''}
-        <p class="text-xs text-gray-500 truncate">${nota.detalle ?? ''}</p>
+        ${nota.persona ? `<p class="text-sm font-semibold text-gray-800 truncate">${esc(nota.persona)}</p>` : ''}
+        <p class="text-xs text-gray-500 truncate">${esc(nota.detalle ?? '')}</p>
       </div>
       ${nota.valor != null ? `<span class="text-sm font-bold text-purple-700 shrink-0">${moneda(nota.valor)}</span>` : ''}
       <button data-accion="resolver" title="Resolver"
@@ -321,8 +431,69 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
     return d;
   }
 
+  // ── modal edición ────────────────────────────────────────────────────────────
+  let _editNotaId = null;
+
+  function abrirModalEditar(nota) {
+    _editNotaId = nota.nota_id;
+    document.getElementById('edit-tipo').value      = nota.tipo ?? 'recordatorio';
+    document.getElementById('edit-persona').value   = nota.persona ?? '';
+    document.getElementById('edit-detalle').value   = nota.detalle ?? '';
+    document.getElementById('edit-valor').value     = nota.valor != null ? nota.valor : '';
+    document.getElementById('edit-fecha').value     = nota.fecha_vencimiento ?? '';
+    document.getElementById('edit-error').classList.add('hidden');
+    const modal = document.getElementById('modal-editar');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function cerrarModalEditar() {
+    const modal = document.getElementById('modal-editar');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    _editNotaId = null;
+  }
+
+  document.getElementById('btn-edit-cancelar')?.addEventListener('click', cerrarModalEditar);
+  document.getElementById('modal-editar')?.addEventListener('click', e => {
+    if (e.target === e.currentTarget) cerrarModalEditar();
+  });
+
+  document.getElementById('btn-edit-guardar')?.addEventListener('click', async () => {
+    if (!_editNotaId) return;
+    const btn = document.getElementById('btn-edit-guardar');
+    const errEl = document.getElementById('edit-error');
+    btn.disabled = true;
+    btn.textContent = 'Guardando…';
+    errEl.classList.add('hidden');
+
+    const valorRaw = document.getElementById('edit-valor').value.trim();
+    const fechaRaw = document.getElementById('edit-fecha').value.trim();
+
+    const payload = {
+      accion:  'editar',
+      tipo:    document.getElementById('edit-tipo').value,
+      detalle: document.getElementById('edit-detalle').value.trim(),
+      persona: document.getElementById('edit-persona').value.trim() || null,
+      valor:   valorRaw !== '' ? Number(valorRaw) : null,
+      fecha_vencimiento: fechaRaw || null,
+    };
+
+    try {
+      await apiFetch('PATCH', `notas/${encodeURIComponent(_editNotaId)}`, payload);
+      cerrarModalEditar();
+      await cargarNotas();
+    } catch (e) {
+      errEl.textContent = e.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Guardar cambios';
+    }
+  });
+
   // ── carga de datos ────────────────────────────────────────────────────────────
-  const onAccion = async (id, accion, divNota) => {
+  const onAccion = async (id, accion, divNota, nota) => {
     // Si es una nota de ejemplo, solo hacer efecto visual
     if (id.startsWith('ejemplo-')) {
       if (accion === 'resolver') {
@@ -334,7 +505,12 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
       }
       return;
     }
-    
+
+    if (accion === 'editar') {
+      abrirModalEditar(nota);
+      return;
+    }
+
     try {
       await apiFetch('PATCH', `notas/${encodeURIComponent(id)}`, { accion });
       await cargarNotas();
@@ -496,8 +672,10 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
 
   document.getElementById('btn-enviar')?.addEventListener('click', async () => {
     const btn = document.getElementById('btn-enviar');
+    if (btn.disabled) return;
     const texto = document.getElementById('texto').value.trim();
-    if (!texto) { setEstado(estadoEl, 'Escribe algo primero.', 'error'); return; }
+    const error = validarTextoNota(texto);
+    if (error) { setEstado(estadoEl, error, 'error'); return; }
     spin(btn, 'Guardando…');
     setEstado(estadoEl, '', '');
     try {
@@ -545,11 +723,34 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
       mediaRec.onstop = async () => {
         try {
           const blob = new Blob(chunks, { type: mediaRec.mimeType || 'audio/webm' });
+          const MAX_AUDIO_MB = 10;
+          if (blob.size > MAX_AUDIO_MB * 1024 * 1024) {
+            setEstado(estadoEl, `El audio supera los ${MAX_AUDIO_MB} MB. Graba un mensaje más corto.`, 'error');
+            btnMic.disabled = false;
+            return;
+          }
           const formato = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
           const duracion_seg = Math.min(Math.ceil(blob.size / 16000) || 5, 60);
           const buf = await blob.arrayBuffer();
-          const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
-          const { job_id } = await apiFetch('POST', 'notas/audio', { audio_base64: b64, formato, duracion_seg });
+          // String.fromCharCode(...array) explota el call stack con arrays grandes.
+          // El bucle explícito es seguro sin importar el tamaño del audio.
+          let binary = '';
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+          const b64 = btoa(binary);
+          const resAudio = await apiFetch('POST', 'notas/audio', { audio_base64: b64, formato, duracion_seg });
+
+          // Si la respuesta trae nota_id es que Groq Whisper transcribio
+          // sincronicamente (fallback de Transcribe). No hay polling.
+          if (resAudio.nota_id) {
+            setEstado(estadoEl, 'Nota de voz guardada. Confírmala.', 'ok');
+            btnMic.disabled = false;
+            await cargarNotas();
+            return;
+          }
+
+          // Flujo normal: Transcribe async -> polling
+          const { job_id } = resAudio;
           setEstado(estadoEl, 'Audio enviado. Transcribiendo…', '');
           btnMic.disabled = false;
           let intentos = 0;
@@ -585,7 +786,8 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
     const btn = document.getElementById('btn-preguntar');
     const txt = document.getElementById('pregunta-txt').value.trim();
     const box = document.getElementById('respuesta-box');
-    if (!txt) return;
+    const errorP = validarPregunta(txt);
+    if (errorP) { box.textContent = errorP; box.classList.remove('hidden'); return; }
     spin(btn, 'Consultando…');
     box.classList.add('hidden');
     try {

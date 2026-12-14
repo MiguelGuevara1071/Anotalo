@@ -10,3 +10,11 @@ aws_region = "REEMPLAZAR-POR-LA-REGION-DEL-PROYECTO"
 # fallback_provider   = "groq"
 # fallback_model_name = "openai/gpt-oss-120b"
 # fallback_api_key    = "gsk_..."
+
+# CORS — orígenes permitidos para el frontend.
+# En producción quitar el localhost.
+# frontend_origins = [
+#   "https://anotalo.amplify.app",
+#   "https://preview-3v4n--anotalo.amplify.app",
+#   "http://localhost:4321",
+# ]

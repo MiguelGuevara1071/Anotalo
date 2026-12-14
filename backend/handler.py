@@ -314,10 +314,31 @@ def _post_nota_audio(cuaderno, cuerpo, cabeceras):
 
     media_formato, extension, content_type = FORMATOS_AUDIO[formato]
     job_id = str(uuid.uuid4())
-    transcription.subir_y_lanzar(
-        BUCKET_AUDIO, cuaderno, job_id,
-        contenido, media_formato, extension, content_type,
-    )
+
+    try:
+        transcription.subir_y_lanzar(
+            BUCKET_AUDIO, cuaderno, job_id,
+            contenido, media_formato, extension, content_type,
+        )
+    except ClientError as exc:
+        if transcription.es_error_fatal(exc):
+            # Transcribe no disponible (SCP u otro bloqueo) -> fallback sincrono con Groq Whisper
+            logger.warning(
+                "transcribe no disponible, usando groq whisper cuaderno=%s", cuaderno[:8]
+            )
+            try:
+                texto = transcription.transcribir_con_groq(contenido, extension)
+            except Exception as exc_whisper:
+                logger.error(
+                    "groq whisper fallo cuaderno=%s: %s", cuaderno[:8], type(exc_whisper).__name__
+                )
+                raise ErrorApi(502, "PROVEEDOR_INDISPONIBLE", "No pudimos transcribir el audio; intenta de nuevo.")
+            if not texto:
+                raise ErrorApi(502, "TRANSCRIPCION_VACIA", "El audio no contenia texto reconocible.")
+            campos = _extraer_con_bedrock(cuaderno, texto)
+            return _respuesta(200, _guardar_borrador(cuaderno, campos, "audio", detalle_original=texto))
+        raise
+
     _notas.put_item(
         Item={
             "usuario_id": cuaderno,
@@ -507,6 +528,92 @@ def _patch_nota(cuaderno, nota_id, cuerpo):
     ).get("Item")
     if not item or item["nota_id"].startswith("job#"):
         raise ErrorApi(404, "NOTA_NO_ENCONTRADA", "Esa nota no existe.")
+
+    # ── editar ────────────────────────────────────────────────────────
+    if accion == "editar":
+        if item.get("estado") not in ("borrador", "activo"):
+            raise ErrorApi(409, "ACCION_INVALIDA", "Solo se pueden editar notas en borrador o activas.")
+
+        expresion_parts = []
+        valores = {}
+        eliminar = []
+
+        # tipo
+        tipo = cuerpo.get("tipo")
+        if tipo is not None:
+            if tipo not in TIPOS_NOTA:
+                raise ErrorApi(400, "TIPO_INVALIDO", "Tipo debe ser me_deben, debo o recordatorio.")
+            expresion_parts.append("tipo = :tipo")
+            valores[":tipo"] = tipo
+
+        # detalle
+        detalle = cuerpo.get("detalle")
+        if detalle is not None:
+            detalle = str(detalle).strip()
+            if not detalle:
+                raise ErrorApi(400, "DETALLE_VACIO", "El detalle no puede estar vacio.")
+            expresion_parts.append("detalle = :detalle")
+            valores[":detalle"] = detalle[:MAX_TEXTO]
+
+        # persona
+        if "persona" in cuerpo:
+            persona = cuerpo["persona"]
+            if persona:
+                expresion_parts.append("persona = :persona")
+                valores[":persona"] = str(persona)
+            else:
+                eliminar.append("persona")
+
+        # valor
+        if "valor" in cuerpo:
+            valor = cuerpo["valor"]
+            if valor is not None and isinstance(valor, (int, float)) and not isinstance(valor, bool) and valor >= 0:
+                expresion_parts.append("valor = :valor")
+                valores[":valor"] = int(valor)
+            else:
+                eliminar.append("valor")
+
+        # fecha_vencimiento
+        if "fecha_vencimiento" in cuerpo:
+            fecha = cuerpo["fecha_vencimiento"]
+            if fecha and isinstance(fecha, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha):
+                try:
+                    datetime.strptime(fecha, "%Y-%m-%d")
+                    expresion_parts.append("fecha_vencimiento = :fecha")
+                    valores[":fecha"] = fecha
+                except ValueError:
+                    raise ErrorApi(400, "FECHA_INVALIDA", "Formato de fecha invalido.")
+            else:
+                eliminar.append("fecha_vencimiento")
+
+        if not expresion_parts and not eliminar:
+            raise ErrorApi(400, "SIN_CAMBIOS", "No se enviaron campos para editar.")
+
+        expresion = ""
+        if expresion_parts:
+            expresion += "SET " + ", ".join(expresion_parts)
+        if eliminar:
+            expresion += (" " if expresion else "") + "REMOVE " + ", ".join(eliminar)
+
+        kwargs_update = dict(
+            Key={"usuario_id": cuaderno, "nota_id": nota_id},
+            UpdateExpression=expresion,
+            ConditionExpression=Attr("estado").is_in(["borrador", "activo"]),
+            ReturnValues="ALL_NEW",
+        )
+        if valores:
+            kwargs_update["ExpressionAttributeValues"] = valores
+        try:
+            actualizada = _notas.update_item(**kwargs_update)["Attributes"]
+        except ClientError as exc:
+            if "ConditionalCheckFailedException" in str(exc):
+                raise ErrorApi(409, "ACCION_INVALIDA", "La nota ya no es editable.")
+            raise
+
+        logger.info("nota %s editada campos=%s cuaderno=%s", nota_id, list(expresion_parts), cuaderno[:8])
+        return _respuesta(200, _nota_publica(actualizada))
+
+    # ── confirmar / resolver / eliminar ───────────────────────────────
     if accion == "confirmar":
         esperado, destino = "borrador", "activo"
     elif accion == "resolver":
