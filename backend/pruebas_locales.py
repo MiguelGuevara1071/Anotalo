@@ -19,15 +19,18 @@ from handler import lambda_handler
 CUADERNO = str(uuid.uuid4())
 
 
-def evento(metodo, ruta, cuerpo=None, con_cabecera=True):
-    # pathParameters.proxy es lo que usa el handler para despachar
-    # (en la Lambda real lo pone API Gateway sin el prefijo del stage)
+def evento(metodo, ruta, cuerpo=None, con_cabecera=True, fecha_local="2026-01-15"):
     proxy = ruta.lstrip("/")
+    h = {}
+    if con_cabecera:
+        h["x-cuaderno-id"] = CUADERNO
+    if fecha_local:
+        h["x-fecha-local"] = fecha_local
     return {
         "rawPath": f"/prod/{proxy}",
         "pathParameters": {"proxy": proxy} if proxy else {},
         "requestContext": {"http": {"method": metodo}},
-        "headers": {"x-cuaderno-id": CUADERNO} if con_cabecera else {},
+        "headers": h,
         "body": json.dumps(cuerpo) if cuerpo is not None else None,
     }
 

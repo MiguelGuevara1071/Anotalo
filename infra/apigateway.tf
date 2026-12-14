@@ -8,7 +8,7 @@ resource "aws_apigatewayv2_api" "api" {
   cors_configuration {
     allow_origins = ["*"]
     allow_methods = ["GET", "POST", "PATCH", "OPTIONS"]
-    allow_headers = ["content-type", "x-cuaderno-id"]
+    allow_headers = ["content-type", "x-cuaderno-id", "x-fecha-local"]
     max_age       = 3600
   }
 }

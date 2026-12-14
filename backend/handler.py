@@ -123,8 +123,16 @@ def _ahora_local():
     return datetime.now(_zona())
 
 
-def _fecha_local():
-    return _ahora_local().date().isoformat()
+def _fecha_local(cabeceras=None):
+    # El frontend envia x-fecha-local: YYYY-MM-DD (fecha del navegador).
+    # Si llega y es valida la usamos directamente: funciona para cualquier
+    # pais sin importar la zona horaria del servidor.
+    # Si no llega (peticion directa a la API), calculamos con TZ_APP.
+    if cabeceras:
+        valor = cabeceras.get("x-fecha-local", "")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", valor):
+            return valor
+    return datetime.now(_zona()).date().isoformat()
 
 
 def _log_advertencia(cuaderno, motivo):
@@ -151,8 +159,8 @@ def _consumir_contador(cuaderno, contador_id, tope, codigo, mensaje):
     logger.info("contador consumido %s", contador_id.split("#")[0])
 
 
-def _consumir_contadores_de_nota(cuaderno):
-    fecha = _fecha_local()
+def _consumir_contadores_de_nota(cuaderno, cabeceras):
+    fecha = _fecha_local(cabeceras)
     _consumir_contador(
         cuaderno,
         f"usuario#{cuaderno}#{fecha}",
@@ -293,20 +301,20 @@ def _guardar_borrador(cuaderno, campos, origen, nota_id=None, detalle_original=N
     return _nota_publica(item)
 
 
-def _post_nota_texto(cuaderno, cuerpo):
+def _post_nota_texto(cuaderno, cuerpo, cabeceras):
     texto = (cuerpo.get("texto") or "").strip()
     if not texto:
         raise ErrorApi(400, "TEXTO_VACIO", "La nota no puede estar vacia.")
     if len(texto) > MAX_TEXTO:
         _log_advertencia(cuaderno, "texto muy largo")
         raise ErrorApi(400, "TEXTO_MUY_LARGO", "La nota supera los 500 caracteres.")
-    _consumir_contadores_de_nota(cuaderno)
+    _consumir_contadores_de_nota(cuaderno, cabeceras)
     campos = _extraer_con_bedrock(cuaderno, texto)
     logger.debug("texto recibido: %s", texto)
     return _respuesta(200, _guardar_borrador(cuaderno, campos, "texto", detalle_original=texto))
 
 
-def _post_nota_audio(cuaderno, cuerpo):
+def _post_nota_audio(cuaderno, cuerpo, cabeceras):
     formato = cuerpo.get("formato")
     if formato not in FORMATOS_AUDIO:
         _log_advertencia(cuaderno, f"formato no soportado: {formato!r}")
@@ -327,7 +335,7 @@ def _post_nota_audio(cuaderno, cuerpo):
     if len(contenido) > MAX_BYTES_AUDIO:
         _log_advertencia(cuaderno, "payload grande")
         raise ErrorApi(413, "PAYLOAD_GRANDE", "El audio supera los 4 MB.")
-    _consumir_contadores_de_nota(cuaderno)
+    _consumir_contadores_de_nota(cuaderno, cabeceras)
 
     media_formato, extension, content_type = FORMATOS_AUDIO[formato]
     job_id = str(uuid.uuid4())
@@ -433,10 +441,10 @@ def _get_notas(cuaderno):
     return _respuesta(200, {"notas": notas})
 
 
-def _get_vence_hoy(cuaderno):
+def _get_vence_hoy(cuaderno, cabeceras):
     respuesta = _notas.query(
         IndexName="por-fecha-vencimiento",
-        KeyConditionExpression=Key("fecha_vencimiento").eq(_fecha_local())
+        KeyConditionExpression=Key("fecha_vencimiento").eq(_fecha_local(cabeceras))
         & Key("usuario_id").eq(cuaderno),
         FilterExpression=Attr("estado").eq("activo"),
     )
@@ -444,7 +452,7 @@ def _get_vence_hoy(cuaderno):
     return _respuesta(200, {"notas": notas})
 
 
-def _post_pregunta(cuaderno, cuerpo):
+def _post_pregunta(cuaderno, cuerpo, cabeceras):
     texto = (cuerpo.get("texto") or "").strip()
     if not texto:
         raise ErrorApi(400, "PREGUNTA_VACIA", "La pregunta no puede estar vacia.")
@@ -453,7 +461,7 @@ def _post_pregunta(cuaderno, cuerpo):
         raise ErrorApi(400, "PREGUNTA_MUY_LARGA", "La pregunta supera los 300 caracteres.")
     _consumir_contador(
         cuaderno,
-        f"preguntas#{cuaderno}#{_fecha_local()}",
+        f"preguntas#{cuaderno}#{_fecha_local(cabeceras)}",
         TOPE_PREGUNTAS,
         "LIMITE_PREGUNTAS",
         "Ya hiciste tus preguntas de hoy.",
@@ -537,6 +545,7 @@ def _patch_nota(cuaderno, nota_id, cuerpo):
 def _despachar(event):
     cuaderno = _cuaderno(event)
     metodo = event["requestContext"]["http"]["method"].upper()
+    cabeceras = event.get("headers") or {}
     # el catch-all ANY /{proxy+} entrega la ruta real en pathParameters.proxy,
     # sin el prefijo del stage que si llevan rawPath y requestContext.http.path
     ruta_proxy = (event.get("pathParameters") or {}).get("proxy") or ""
@@ -545,17 +554,17 @@ def _despachar(event):
     logger.debug("payload recibido: %s", event.get("body"))
 
     if metodo == "POST" and segmentos == ["notas"]:
-        return _post_nota_texto(cuaderno, cuerpo)
+        return _post_nota_texto(cuaderno, cuerpo, cabeceras)
     if metodo == "POST" and segmentos == ["notas", "audio"]:
-        return _post_nota_audio(cuaderno, cuerpo)
+        return _post_nota_audio(cuaderno, cuerpo, cabeceras)
     if metodo == "GET" and segmentos == ["notas"]:
         return _get_notas(cuaderno)
     if metodo == "GET" and segmentos == ["vence-hoy"]:
-        return _get_vence_hoy(cuaderno)
+        return _get_vence_hoy(cuaderno, cabeceras)
     if metodo == "GET" and len(segmentos) == 2 and segmentos[0] == "transcripcion":
         return _get_transcripcion(cuaderno, unquote(segmentos[1]))
     if metodo == "POST" and segmentos == ["preguntas"]:
-        return _post_pregunta(cuaderno, cuerpo)
+        return _post_pregunta(cuaderno, cuerpo, cabeceras)
     if metodo == "PATCH" and len(segmentos) == 2 and segmentos[0] == "notas":
         return _patch_nota(cuaderno, unquote(segmentos[1]), cuerpo)
     raise ErrorApi(404, "RUTA_INVALIDA", "Esa ruta no existe.")
