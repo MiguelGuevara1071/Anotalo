@@ -1,5 +1,14 @@
 # Anótalo
 
+![Astro](https://img.shields.io/badge/Astro-5-blueviolet?logo=astro&logoColor=white)
+![Tailwind](https://img.shields.io/badge/Tailwind-v4-06B6D4?logo=tailwindcss&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![AWS Lambda](https://img.shields.io/badge/Lambda-FF9900?logo=awslambda&logoColor=white)
+![DynamoDB](https://img.shields.io/badge/DynamoDB-4053D6?logo=amazondynamodb&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-1.9-7B42BC?logo=terraform&logoColor=white)
+![Amplify](https://img.shields.io/badge/Amplify_Hosting-FF9900?logo=awsamplify&logoColor=white)
+![Bedrock](https://img.shields.io/badge/Amazon_Bedrock-232F3E?logo=amazonaws&logoColor=white)
+
 App web para registrar deudas, préstamos y pendientes por voz o texto, sin crear cuenta. Cada persona tiene su propio cuaderno identificado por su navegador.
 
 Construido para el [Hackathon AWS de Código Facilito](https://codigofacilito.com/aws/hackathon).
@@ -13,6 +22,8 @@ Mucha gente lleva sus cuentas de memoria o en un cuaderno físico. Anótalo digi
 ---
 
 ## Arquitectura
+
+![Arquitectura](docs/arquitectura.png)
 
 ```
 Navegador → API Gateway → Lambda → S3 / Transcribe / Bedrock → DynamoDB
@@ -155,6 +166,16 @@ Construido con **Astro 5** y **Tailwind CSS v4** (salida estática).
 | **Mis notas** | Lista completa con filtros por tipo, ordenamiento y paginación |
 | **Preguntar** | Consulta en lenguaje natural a la IA sobre las notas activas |
 
+### Capturas
+
+| Modo claro | Modo oscuro |
+|---|---|
+| ![Modo claro](docs/modo_claro.png) | ![Modo oscuro](docs/modo_oscuro.png) |
+
+| Móvil |
+|---|
+| ![Móvil](docs/movil.png) |
+
 ---
 
 ## Cómo levantar el proyecto
@@ -167,6 +188,22 @@ cd frontend
 npm install
 cp .env.example .env        # agregar VITE_API_URL con la URL del API Gateway
 npm run dev                 # http://localhost:4321
+npm run build               # genera dist/ para desplegar
+```
+
+**Despliegue en Amplify Hosting:**
+```bash
+# 01. Inicializar proyecto frontend
+aws amplifygen3 local init --type frontend
+
+# 02. Ejecutar localmente
+aws amplifygen3 local run
+
+# 03. Desplegar
+aws amplifygen3 deploy
+
+# 04. Desplegar en producción
+aws amplifygen3 deploy -e production
 ```
 
 **Backend (local):**
