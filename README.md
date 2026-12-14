@@ -163,8 +163,10 @@ Cambios recientes en infra:
 ├── infra/                    # Terraform
 ├── backend/
 │   ├── handler.py            # lambda_handler con paginación y CORS
-│   ├── seed_pruebas.py       # script para insertar notas de prueba en DynamoDB
 │   └── requirements.txt
+├── tests/
+│   ├── seed_pruebas.py       # inserta notas de prueba en DynamoDB
+│   └── pruebas_locales.py    # valida el handler sin desplegar (smoke tests)
 └── frontend/
     ├── package.json          # astro ^5, tailwindcss ^4
     ├── astro.config.mjs      # output: 'static', plugin tailwindcss vite
@@ -196,13 +198,20 @@ npm run build      # compila a frontend/dist
 **Insertar notas de prueba en DynamoDB:**
 
 ```bash
-cd backend
-# Activar el venv primero
-.venv\Scripts\Activate.ps1   # Windows
-source .venv/bin/activate    # macOS/Linux
+cd tests
+# Activar el venv del backend primero
+..\backend\.venv\Scripts\Activate.ps1   # Windows
+source ../backend/.venv/bin/activate    # macOS/Linux
 
 # El UUID se encuentra en: F12 → Application → Local Storage → anotalo_cuaderno
 python seed_pruebas.py <tu-uuid-del-navegador>
+```
+
+**Smoke tests del handler (sin desplegar):**
+
+```bash
+cd tests
+python pruebas_locales.py
 ```
 
 **Infraestructura:**
