@@ -7,7 +7,10 @@ data "archive_file" "lambda" {
 
   excludes = [
     ".venv",
+    ".venv/*",
     "__pycache__",
+    "__pycache__/*",
+    "pruebas_locales.py",
   ]
 }
 
