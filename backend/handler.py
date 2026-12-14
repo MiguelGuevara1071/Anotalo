@@ -31,6 +31,7 @@ TABLA_NOTAS = os.environ["TABLA_NOTAS"]
 TABLA_CONTADORES = os.environ["TABLA_CONTADORES"]
 BUCKET_AUDIO = os.environ["BUCKET_AUDIO"]
 MODELO_BEDROCK = os.environ["MODELO_BEDROCK"]
+MODELO_FALLBACK = os.environ.get("MODELO_FALLBACK", "us.amazon.nova-lite-v1:0")
 TOPE_NOTAS = int(os.environ.get("TOPE_NOTAS", 20))
 TOPE_PREGUNTAS = int(os.environ.get("TOPE_PREGUNTAS", 30))
 TOPE_GLOBAL = int(os.environ.get("TOPE_GLOBAL", 200))
@@ -169,13 +170,26 @@ def _consumir_contadores_de_nota(cuaderno):
 
 
 def _converse_bedrock(sistema, mensaje):
-    respuesta = _bedrock.converse(
-        modelId=MODELO_BEDROCK,
-        system=[{"text": sistema}],
-        messages=[{"role": "user", "content": [{"text": mensaje}]}],
-        inferenceConfig={"maxTokens": 300, "temperature": 0.0},
-    )
-    return respuesta["output"]["message"]["content"][0]["text"]
+    # Intenta con el modelo primario; si la cuota esta agotada (ThrottlingException)
+    # cae al fallback automaticamente antes de llegar al reintento de la Lambda.
+    for modelo in (MODELO_BEDROCK, MODELO_FALLBACK):
+        try:
+            respuesta = _bedrock.converse(
+                modelId=modelo,
+                system=[{"text": sistema}],
+                messages=[{"role": "user", "content": [{"text": mensaje}]}],
+                inferenceConfig={"maxTokens": 300, "temperature": 0.0},
+            )
+            if modelo != MODELO_BEDROCK:
+                logger.warning("bedrock fallback activo: usando %s", modelo)
+            return respuesta["output"]["message"]["content"][0]["text"]
+        except ClientError as exc:
+            codigo = exc.response.get("Error", {}).get("Code", "")
+            if codigo == "ThrottlingException" and modelo == MODELO_BEDROCK:
+                logger.warning("cuota de %s agotada, reintentando con fallback", MODELO_BEDROCK)
+                continue
+            raise
+    raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "cuota agotada en ambos modelos"}}, "Converse")
 
 
 def _json_de_texto(texto):

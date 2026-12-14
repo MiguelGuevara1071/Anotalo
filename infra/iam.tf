@@ -64,15 +64,18 @@ data "aws_iam_policy_document" "lambda" {
   }
 
   statement {
-    sid = "BedrockNovaMicro"
+    sid = "BedrockNova"
     actions = [
       "bedrock:InvokeModel",
       "bedrock:InvokeModelWithResponseStream",
     ]
     resources = [
-      # Modelo directo e inference profile, por si la Lambda usa cualquiera de las dos vías.
+      # Nova Micro (primario)
       "arn:aws:bedrock:${var.aws_region}::foundation-model/us.amazon.nova-micro-v1:0",
       "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.actual.account_id}:inference-profile/us.amazon.nova-micro-v1:0",
+      # Nova Lite (fallback por cuota agotada)
+      "arn:aws:bedrock:${var.aws_region}::foundation-model/us.amazon.nova-lite-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.actual.account_id}:inference-profile/us.amazon.nova-lite-v1:0",
     ]
   }
 }

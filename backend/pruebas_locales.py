@@ -12,6 +12,7 @@ os.environ.setdefault("TABLA_NOTAS", "anotalo-notas")
 os.environ.setdefault("TABLA_CONTADORES", "anotalo-contadores")
 os.environ.setdefault("BUCKET_AUDIO", "anotalo-audio-local")
 os.environ.setdefault("MODELO_BEDROCK", "us.amazon.nova-micro-v1:0")
+os.environ.setdefault("MODELO_FALLBACK", "us.amazon.nova-lite-v1:0")
 
 from handler import lambda_handler
 
@@ -19,8 +20,12 @@ CUADERNO = str(uuid.uuid4())
 
 
 def evento(metodo, ruta, cuerpo=None, con_cabecera=True):
+    # pathParameters.proxy es lo que usa el handler para despachar
+    # (en la Lambda real lo pone API Gateway sin el prefijo del stage)
+    proxy = ruta.lstrip("/")
     return {
-        "rawPath": ruta,
+        "rawPath": f"/prod/{proxy}",
+        "pathParameters": {"proxy": proxy} if proxy else {},
         "requestContext": {"http": {"method": metodo}},
         "headers": {"x-cuaderno-id": CUADERNO} if con_cabecera else {},
         "body": json.dumps(cuerpo) if cuerpo is not None else None,
