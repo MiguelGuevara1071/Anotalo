@@ -12,7 +12,7 @@ Navegador (web responsiva en Astro) → **API Gateway (HTTP API)** → **Lambda 
 
 **Voz:** `POST /notas/audio` → validaciones → contadores → decodificar base64 y subir a S3 → arrancar trabajo de Transcribe → `202` con `job_id` → el frontend consulta `GET /transcripcion/{job_id}` hasta que la Lambda, al ver el trabajo completado, obtiene el texto, pasa por Bedrock, crea el borrador y devuelve el mismo objeto que la vía texto. La Lambda nunca bloquea esperando a Transcribe.
 
-**Pregunta:** `POST /pregunta` → validación → contador de preguntas → Bedrock responde usando como contexto únicamente las notas `activo` del cuaderno → respuesta.
+**Pregunta:** `POST /preguntas` → validación → contador de preguntas → Bedrock responde usando como contexto únicamente las notas `activo` del cuaderno → respuesta.
 
 ## Decisiones de diseño
 
@@ -22,7 +22,7 @@ Navegador (web responsiva en Astro) → **API Gateway (HTTP API)** → **Lambda 
 4. **Borrador persistente antes de guardar.** Bedrock interpreta y la nota queda en DynamoDB con `estado = "borrador"`; solo el `PATCH` de confirmación la pasa a `activo`. Sobrevive al refresco de la página y la trazabilidad queda en la tabla. Los borradores solos expiran por TTL (`expira_en` = creación + 24 h), que Terraform habilita; las notas confirmadas no llevan el atributo y no expiran.
 5. **Transcribe asíncrono con polling.** Por lote exige el medio en S3, así que hay un bucket temporal con ciclo de vida de borrado a 1 día. El frontend consulta el estado; el trabajo se registra contra el cuaderno que lo creó y el polling de otro cuaderno recibe `404`, sin exponer transcripciones ajenas. La asociación `job_id → cuaderno` (y, al completarse, `job_id → nota_id` del borrador creado) se guarda como ítem interno de la tabla `notas` con `nota_id = job#<job_id>` y `expira_en` a 24 h: es lo que respalda ese `404` y la idempotencia del polling repetido.
 6. **Bedrock Nova Micro para extracción.** El texto de la persona entra al prompt siempre como dato entre delimitadores, nunca como instrucción (mitigación de inyección de prompt). La respuesta se exige en JSON y se valida antes de guardar; ante JSON inválido, reintento único y luego `502`.
-7. **Contadores antes de cualquier gasto.** Orden unificado para texto y audio: validar payload → `UpdateItem` condicional (`ADD valor :uno` con `valor < tope`) sobre el contador del usuario y el global → solo entonces Bedrock o S3 + Transcribe. El consumo se registra en la solicitud que dispara el costo (Bedrock en texto y preguntas; Transcribe en audio), no al confirmar el borrador; un fallo posterior de Bedrock o Transcribe no devuelve el consumo.
+7. **Contadores antes de cualquier gasto.** Orden unificado para texto, audio y preguntas: validar payload → `UpdateItem` condicional (`ADD valor :uno` con la condición `attribute_not_exists(valor) OR valor < :tope`, que crea el ítem del día cuando todavía no existe y nunca deja pasar el tope) sobre el contador que aplique (usuario y global para notas; preguntas para consultas) → solo entonces Bedrock o S3 + Transcribe. El consumo se registra en la solicitud que dispara el costo (Bedrock en texto y preguntas; Transcribe en audio), no al confirmar el borrador; un fallo posterior de Bedrock o Transcribe no devuelve el consumo.
 8. **Borrado lógico.** Eliminar es poner `estado = "eliminado"`, no `DeleteItem`: sin costo extra y con la lista siempre filtrable por estado.
 9. **Sin servicios globales ni de otra región.** Sin CloudFront ni Lambda@Edge (excluidos del plan): el frontend sale directo de Amplify Hosting y el API vive en la región asignada del proyecto. Todos los recursos regionales se crean solo en esa región.
 10. **Observabilidad mínima y sin datos de personas.** CloudWatch con retención de 7 días, nivel de log por `LOG_LEVEL` (INFO por defecto), alarmas de errores/throttles/5xx, y nunca el contenido de notas ni audio en logs.
@@ -90,7 +90,7 @@ Request:
 }
 ```
 
-Validaciones: formato en `webm|mp3|wav|ogg|m4a`; duración ≤ 60 s; audio ≤ 4 MB (su base64, ~5.4 MB, cabe en el límite síncrono de 6 MB de la petición a Lambda). Flujo: contadores → subir a S3 con llave `{usuario_id}/{job_id}.{ext}` → registrar el ítem interno `job#<job_id>` con el cuaderno y TTL de 24 h → `start_transcription_job`. Respuesta:
+Validaciones: formato en `webm|mp3|wav|ogg|m4a` — Transcribe por lote admite los cinco; el m4a se envía con `MediaFormat` de contenedor `mp4` —; duración ≤ 60 s; archivo original ≤ 4 MB, validado por la Lambda sobre la longitud del contenido ya decodificado (no sobre la del base64, que infla ~33% y cuyo techo práctico es el límite síncrono de 6 MB de la petición a Lambda). Flujo: contadores → subir a S3 con llave `{usuario_id}/{job_id}.{ext}` → registrar el ítem interno `job#<job_id>` con el cuaderno y TTL de 24 h → `start_transcription_job`. Respuesta:
 
 ```json
 { "job_id": "b3c2d1e4-..." }
@@ -123,7 +123,7 @@ Respuestas:
 }
 ```
 
-Al primer `completado` la Lambda crea el borrador; consultas repetidas del mismo `job_id` devuelven el borrador ya creado (idempotente). Errores: `404` (job ajeno o inexistente), `502`.
+Al primer `completado` la Lambda crea el borrador, y la idempotencia es atómica, no de código bien intencionado: fija la `nota_id` en el ítem interno `job#<job_id>` con una actualización condicionada (`attribute_not_exists(nota_id)`); solo la invocación que gana esa condición ejecuta Bedrock y crea el borrador, y cualquier consulta concurrente o repetida pierde la condición, no gasta Bedrock y devuelve el borrador ya existente. Errores: `404` (job ajeno o inexistente), `502`.
 
 ### `GET /notas` — lista del cuaderno
 
@@ -153,7 +153,7 @@ Solo notas del cuaderno de la cabecera, con `estado` en `borrador` / `activo` / 
 
 Respuesta `200` igual a `GET /notas`, con las notas cuyo `fecha_vencimiento` es la fecha del día en la zona horaria de la app (ver Límites). La consulta usa el GSI por `fecha_vencimiento` y filtra por el cuaderno de la cabecera y por `estado = "activo"`: sin ese filtro, borradores y resueltas con fecha del día colarían como vencimientos.
 
-### `POST /pregunta` — consultar los pendientes
+### `POST /preguntas` — consultar los pendientes
 
 Request:
 
@@ -185,8 +185,8 @@ Acciones: `confirmar` (`borrador` → `activo`), `resolver` (`activo` → `resue
 |---|---|---|
 | Texto por nota | ≤ 500 caracteres, no vacío | `TEXTO_VACIO` / `TEXTO_MUY_LARGO` |
 | Duración de audio | ≤ 60 s | `AUDIO_MUY_LARGO` |
-| Tamaño de audio | ≤ 4 MB | `PAYLOAD_GRANDE` |
-| Formatos de audio | webm, mp3, wav, ogg, m4a | `FORMATO_NO_SOPORTADO` |
+| Tamaño de audio | ≤ 4 MB del archivo original, medido sobre los bytes decodificados | `PAYLOAD_GRANDE` |
+| Formatos de audio | webm, mp3, wav, ogg, m4a (m4a viaja a Transcribe como contenedor mp4) | `FORMATO_NO_SOPORTADO` |
 | Notas por cuaderno al día | 20 | `LIMITE_DIARIO` |
 | Preguntas por cuaderno al día | 30 | `LIMITE_PREGUNTAS` |
 | Tope global diario de la app | variable `tope_global_notas_al_dia` (Terraform) | `CUPO_GLOBAL` |
@@ -195,7 +195,7 @@ El `413 PAYLOAD_GRANDE` lo emite la Lambda cuando el audio excede 4 MB dentro de
 
 API Gateway valida `content-type` y tamaño del payload antes de llegar a la Lambda, y el stage lleva throttling por segundo. El texto de la persona nunca entra al prompt de Bedrock como instrucción, y los logs no registran contenido de notas.
 
-Los «días» de los contadores y la fecha de «vence hoy» se calculan en la zona horaria fija de la app (`America/Mexico_City`), no en UTC, para que el corte diario no caiga a media tarde para el público del hackathon; la Lambda la lee de la variable de entorno `TZ_APP`. Los topes por cuaderno (20 notas, 30 preguntas) también llegan como variables de Terraform.
+Los «días» de los contadores y la fecha de «vence hoy» se calculan en la zona horaria fija de la app (`America/Bogota`, público objetivo en Colombia), no en UTC, para que el corte diario no caiga a media tarde para quien la usa; la Lambda la lee de la variable de entorno `TZ_APP`, así que cambiar de público es cambiar esa variable y nada más. Los topes por cuaderno (20 notas, 30 preguntas) también llegan como variables de Terraform.
 
 ## Fuera de alcance (decisiones de "no")
 
