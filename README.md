@@ -11,9 +11,9 @@ Mucha gente anota sus cuentas y pendientes a mano, en un cuaderno o de memoria. 
 ## Cómo funciona
 
 1. La persona abre la web, graba un audio o escribe una nota.
-2. Si es texto, sigue directo; si es audio, la Lambda lo sube a S3 y arranca un trabajo de Transcribe, y el frontend consulta el estado hasta tener el texto (la Lambda nunca se queda esperando el trabajo).
-3. Un modelo de lenguaje extrae: tipo de nota (me deben / debo / recordatorio), persona, detalle, valor y fecha.
-4. Se confirma con la persona antes de guardar.
+2. La API valida los límites y consume el contador diario antes de gastar Transcribe o Bedrock. Si es texto, sigue directo; si es audio, la Lambda lo sube a S3 y arranca un trabajo de Transcribe, y el frontend consulta el estado hasta tener el texto (la Lambda nunca se queda esperando el trabajo).
+3. Un modelo de lenguaje extrae: tipo de nota (me deben / debo / recordatorio), persona, detalle, valor y fecha, y la nota queda guardada en DynamoDB como borrador.
+4. La persona confirma o descarta el borrador (PATCH): confirmarla la pasa a `activo` y descartarla la elimina; los borradores sin confirmar expiran solos a las 24 horas por TTL.
 5. Al abrir la app, muestra lo que vence hoy y responde preguntas sobre los pendientes guardados.
 
 ## Arquitectura y servicios de AWS
@@ -53,21 +53,28 @@ Tabla `notas`:
 | `detalle` | String | El texto de la nota, ya procesado |
 | `valor` | Number (opcional) | Monto; vacío si no aplica |
 | `fecha_vencimiento` | String `YYYY-MM-DD` (opcional) | Cuándo cobrar, pagar o recordar. Si no aplica, el campo **se omite** (no se guarda vacío): DynamoDB no acepta cadena vacía como clave y, sin el atributo, el ítem simplemente no aparece en el GSI, que es justo lo que se quiere |
-| `estado` | String | `activo` / `resuelto` / `eliminado` (borrado lógico) |
+| `estado` | String | `borrador` / `activo` / `resuelto` / `eliminado` (borrado lógico). `borrador` es la nota ya interpretada por Bedrock a la espera de confirmación de la persona |
+| `expira_en` | Number (solo borradores) | Epoch en segundos: creación + 24 h, para el TTL de DynamoDB. Terraform habilita el TTL de la tabla con este atributo; los ítems sin él (notas confirmadas) no expiran. El purgado es asincrónico, así que la lógica se rige por `estado`, no por la presencia del ítem |
 | `creado_en` | String ISO | Cuándo se creó la nota |
 | `origen` | String | `texto` / `audio` |
 
-Solo `usuario_id`, `nota_id` y `fecha_vencimiento` participan como clave; el resto de campos no se declara en Terraform, DynamoDB los acepta sin esquema fijo.
+Solo `usuario_id`, `nota_id` y `fecha_vencimiento` participan como clave; el resto de campos no se declara en Terraform (DynamoDB no tiene esquema fijo), con una única excepción: el TTL de la tabla se habilita en Terraform con el atributo `expira_en`.
 
-**Índice secundario global (GSI):** partición `fecha_vencimiento`, ordenamiento `usuario_id`. Hoy no se usa, pero deja lista la consulta "qué vence hoy, en toda la base" que necesitarán las notificaciones (ver Próximos pasos) sin tener que migrar datos después.
+**Índice secundario global (GSI):** partición `fecha_vencimiento`, ordenamiento `usuario_id`. Lo usa hoy `GET /vence-hoy` (notas activas que vencen en el día, por cuaderno), y deja lista además la consulta "qué vence hoy, en toda la base" que necesitarán las notificaciones (ver Próximos pasos) sin tener que migrar datos después.
 
-**Tabla `contadores` (límites diarios):** partición `contador_id` con dos formas de ítem: `usuario#<usuario_id>#<YYYY-MM-DD>` (límite de 20 notas por persona al día) y `global#<YYYY-MM-DD>` (tope total de notas al día en toda la app). La Lambda hace un `UpdateItem` con `ADD valor :uno` y una condición `valor < tope`; si la condición falla, rechaza la nota antes de llamar a Transcribe o Bedrock. Con escrituras condicionales el contador es atómico sin funciones extra y con costo mínimo.
+**Tabla `contadores` (límites diarios):** partición `contador_id` con tres formas de ítem: `usuario#<usuario_id>#<YYYY-MM-DD>` (límite de 20 notas por persona al día), `global#<YYYY-MM-DD>` (tope total de notas al día en toda la app) y `preguntas#<usuario_id>#<YYYY-MM-DD>` (límite de 30 preguntas al día por cuaderno).
+
+**Orden unificado de cada solicitud (texto, audio y preguntas por igual):** 1) validar el payload — cabecera del cuaderno, longitud del texto, tamaño, duración y formato del audio —; 2) consumir el contador con un `UpdateItem` `ADD valor :uno` condicionado a `valor < tope`, sobre el ítem que aplique (usuario y global para notas; preguntas para consultas); 3) solo entonces consumir servicios con costo: Bedrock (texto y preguntas) o S3 + Transcribe (audio). Con escrituras condicionales el contador es atómico, sin funciones extra y con costo mínimo. El consumo se registra en la solicitud que dispara el costo — la extracción inmediata en texto, el arranque de Transcribe en audio, la consulta en preguntas —, no al confirmar el borrador, y un fallo posterior de Bedrock o Transcribe no devuelve el consumo: ese intento cuenta, lo que también refuerza el control de abuso.
+
+Los «días» de los contadores y la comparación de «vence hoy» se calculan en la zona horaria fija de la app (`America/Mexico_City`), no en UTC, para que el corte diario no caiga a media tarde para el público del hackathon; la Lambda la lee de la variable de entorno `TZ_APP`. Los topes (20 notas y 30 preguntas por cuaderno, y el tope global) llegan como variables de Terraform.
+
+**Ítems internos de la tabla `notas`:** además de las notas, la tabla guarda `job#<job_id>` como `nota_id` de un ítem de asociación de trabajos de Transcribe: lleva el `usuario_id` del cuaderno que subió el audio y, cuando el trabajo completa, la `nota_id` del borrador creado, con `expira_en` a 24 h. Es lo que respalda el `404` del polling de otro cuaderno y la idempotencia de `GET /transcripcion/{job_id}`.
 
 Modo de facturación recomendado: `PAY_PER_REQUEST` (bajo demanda), para no tener que calcular capacidad con un tráfico tan impredecible como el de un hackathon. El cupo siempre gratis de DynamoDB (25 RCU/WCU) solo aplica al modo con capacidad provisionada, no a este; en modo bajo demanda se cobra desde la primera solicitud, pero con el volumen de un hackathon el costo real es de fracciones de centavo, cubierto por los mismos créditos de la cuenta que ya cubren Transcribe y Bedrock.
 
 ## Pasos de construcción
 
-- [ ] **1. Arquitectura en `docs/`** — pedirle al agente que genere `docs/arquitectura.png` (diagrama con íconos de AWS) y `docs/arquitectura.md` (decisiones de diseño y contrato de la API: rutas, entradas y salidas), antes de escribir una sola línea de infraestructura.
+- [x] **1. Arquitectura en `docs/`** — `docs/arquitectura.png` (diagrama con íconos de AWS) y `docs/arquitectura.md` (decisiones de diseño y contrato de la API: rutas, entradas y salidas).
 - [ ] **2. Terraform (`infra/`)** — DynamoDB (`notas` con su GSI, `contadores`), rol de IAM, bucket S3 temporal con ciclo de vida de borrado a 1 día, Lambda (esqueleto), API Gateway con CORS. Se despliega vacío o con una Lambda mínima primero, para validar que todo conecta. El `provider` de Terraform lleva fija la región asignada del proyecto.
 - [ ] **3. Lógica de la Lambda (`backend/`)** — transcripción de audio, prompt a Bedrock, guardado y consulta en DynamoDB. Se prueba primero con texto, luego con audio.
 - [ ] **4. Frontend (`frontend/`)** — web responsiva con campo de texto, botón de micrófono y pantalla de pendientes. Se conecta al API Gateway ya desplegado.
@@ -91,7 +98,7 @@ Modo de facturación recomendado: `PAY_PER_REQUEST` (bajo demanda), para no tene
 │   ├── apigateway.tf         # HTTP API con CORS y throttling
 │   ├── s3.tf                 # bucket temporal de audio + ciclo de vida de 1 día
 │   ├── cloudwatch.tf         # log groups con retención y alarmas
-│   ├── variables.tf           # aws_region (obligatoria, sin valor por defecto)
+│   ├── variables.tf           # aws_region (obligatoria, sin default) y topes diarios (notas y preguntas por cuaderno, tope global)
 │   ├── outputs.tf            # api_url para el frontend
 │   └── terraform.tfvars.example
 ├── backend/                  # código de la Lambda
@@ -162,6 +169,7 @@ Al ser un enlace público, la app valida y limita antes de llamar a Transcribe o
 - **Audio:** máximo 60 segundos y 4 MB por nota (el audio viaja en base64 por API Gateway, que infla el tamaño ~33%, y el payload síncrono de Lambda topea en 6 MB). Solo se aceptan los formatos que soporta Transcribe (webm, mp3, wav, ogg, m4a); cualquier otro se rechaza antes de procesarlo.
 - **Texto:** máximo 500 caracteres por nota.
 - **Límite diario por persona:** 20 notas (audio o texto) por identificador de navegador, contadas con escrituras condicionales en la tabla `contadores` (ver Modelo de datos).
+- **Límite diario de preguntas:** 30 preguntas al día por cuaderno (cada una consume Bedrock), con la misma escritura condicional.
 - **Límite diario global:** tope total de notas al día en toda la app (ítem `global#<fecha>`), para que un enlace compartido de más no agote los créditos de la cuenta.
 - **Tamaño de petición:** API Gateway valida el `content-type` y el tamaño del payload antes de que la petición llegue a la Lambda, así una subida gigante no gasta tiempo de cómputo.
 - **Prompt a Bedrock:** el texto transcrito o escrito por la persona se trata siempre como dato dentro del prompt, nunca como instrucción, para evitar inyección de prompt.
