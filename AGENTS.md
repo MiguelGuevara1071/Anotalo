@@ -1,3 +1,36 @@
+# Anótalo — Contexto del proyecto
+
+App web para registrar deudas, préstamos y pendientes por voz o texto, sin crear cuenta.
+Construida para el Hackathon AWS de Código Facilito.
+
+## Stack
+
+- **Frontend:** Astro 5 + Tailwind CSS v4 — salida estática desplegada en Amplify Hosting
+- **Backend:** AWS Lambda (Python 3.13) detrás de API Gateway HTTP API
+- **Base de datos:** DynamoDB — tabla `notas` y tabla `contadores`
+- **Audio:** S3 + Amazon Transcribe (async con polling)
+- **LLM:** Amazon Bedrock (Nova Micro → Nova Lite) con fallback a Groq/Gemini
+- **Infra:** Terraform en `infra/` — región `us-east-2`
+
+## Estructura principal
+
+```
+infra/        → Terraform (apigateway, lambda, dynamodb, s3, cloudwatch, iam)
+backend/      → handler.py, llm.py, prompts.py, transcription.py
+frontend/src/ → pages/index.astro, components/
+tests/        → test_handler.py, test_extraccion.py
+```
+
+## Decisiones clave
+
+- Sin autenticación — identidad por UUID en `localStorage` (`x-cuaderno-id`)
+- Throttling por ruta en API Gateway: `/notas` 3/s, `/notas/audio` 1/s, `/preguntas` 2/s
+- CORS restringido a orígenes de Amplify — no usa `*`
+- Borradores con TTL de 24h — el usuario confirma antes de que expiren
+- LLM entiende lenguaje natural en español: valores (`50 mil`, `2 millones`), fechas relativas (`el próximo viernes`), monedas de 8 países
+
+---
+
 <!-- BEGIN AWS Agent Toolkit rules -->
 # AWS Guidance for the new AWS experience
 

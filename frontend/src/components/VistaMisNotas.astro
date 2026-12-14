@@ -5,7 +5,7 @@
   <!-- encabezado -->
   <div class="mb-8">
     <h1 class="text-3xl font-bold text-gray-900 mb-2">Mis notas</h1>
-    <p class="text-base text-gray-500">Todas tus notas, deudas y recordatorios en un solo lugar</p>
+    <p class="text-base text-gray-700">Todas tus notas, deudas y recordatorios en un solo lugar</p>
   </div>
 
   <!-- filtros y ordenamiento -->
@@ -41,25 +41,25 @@
     <div class="relative">
       <button
         id="btn-orden"
-        class="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
+        class="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-base font-medium text-gray-700 hover:bg-gray-50 transition"
       >
         <span id="orden-label">Más recientes</span>
         <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div id="menu-orden" class="hidden absolute right-0 mt-1 w-44 rounded-xl border border-gray-100 bg-white shadow-lg z-10 overflow-hidden">
-        <button data-orden="recientes" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+        <button data-orden="recientes" class="btn-orden w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
           Más recientes
         </button>
-        <button data-orden="antiguos" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+        <button data-orden="antiguos" class="btn-orden w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
           Más antiguos
         </button>
-        <button data-orden="valor_desc" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+        <button data-orden="valor_desc" class="btn-orden w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
           Mayor valor
         </button>
-        <button data-orden="valor_asc" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+        <button data-orden="valor_asc" class="btn-orden w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
           Menor valor
         </button>
-        <button data-orden="vence" class="btn-orden w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
+        <button data-orden="vence" class="btn-orden w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">
           Próximos a vencer
         </button>
       </div>

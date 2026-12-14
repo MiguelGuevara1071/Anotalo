@@ -20,6 +20,9 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
   <meta name="description" content="Registra a quién le debes, quién te debe y tus pendientes, todo por voz o texto." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="shortcut icon" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&display=swap" rel="stylesheet" />
 </head>
 <body class="h-full" style="background-color: #eeeaf6;">
 
@@ -41,17 +44,17 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
     <header class="flex items-center justify-between px-6 pt-5 pb-4 md:px-10">
       <!-- saludo -->
       <div class="flex items-center gap-3 pl-8 md:pl-0">
-        <span class="text-5xl select-none">👋</span>
+        <span class="text-5xl select-none"><img src="/anotarlo-saludo.svg" alt="Saludo" class="h-14 w-14" /></span>
         <div>
           <h1 class="text-3xl font-bold leading-tight text-gray-900">¡Hola!</h1>
-          <p class="text-sm text-gray-500">¿Qué necesitas recordar hoy?</p>
+          <p class="text-base text-gray-700">¿Qué necesitas recordar hoy? <span class="text-gray-700 italic"> · Escribe o graba lo que debes, te deben o tienes pendiente.</span></p>
         </div>
       </div>
 
       <div class="flex items-center gap-4">
         <!-- slogan decorativo (solo desktop) -->
         <p class="hidden lg:block text-purple-600 text-lg font-medium text-right leading-relaxed max-w-[220px]"
-           style="font-family: 'Brush Script MT', 'Segoe Script', 'Comic Sans MS', cursive; font-style: italic;">
+           style="font-family: 'Dancing Script', cursive; font-style: italic;">
           Anota tus pendientes<br/>de forma fácil y rápida
         </p>
 
@@ -171,6 +174,67 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
   </div>
 
   <ModalCuaderno />
+
+  <!-- ── mascota animada ───────────────────────────────────────────────────── -->
+  <img
+    id="mascota"
+    src="/images/frame_01.webp"
+    alt=""
+    aria-hidden="true"
+    class="mascota-footer"
+  />
+
+  <style is:global>
+    .mascota-footer {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 85px;
+      z-index: 1000;
+      pointer-events: none;
+      transform-origin: bottom center;
+      animation: mover 18s linear infinite;
+    }
+
+    @keyframes mover {
+      from { left: -85px; }
+      to   { left: 100%; }
+    }
+  </style>
+
+  <script is:inline>
+    (function () {
+      const FRAMES = 15;
+      const FPS    = 10;
+
+      const mascota = document.getElementById('mascota');
+      if (!mascota) return;
+
+      // Precargar todos los frames en memoria antes de animar
+      const imagenes = [];
+      let cargadas = 0;
+
+      for (let i = 1; i <= FRAMES; i++) {
+        const img = new Image();
+        const num = String(i).padStart(2, '0');
+        img.src = `/images/frame_${num}.webp`;
+        img.onload = () => {
+          cargadas++;
+          if (cargadas === FRAMES) iniciarAnimacion();
+        };
+        imagenes.push(img);
+      }
+
+      function iniciarAnimacion() {
+        let frameActual = 0;
+        mascota.src = imagenes[0].src;
+        setInterval(() => {
+          frameActual = (frameActual + 1) % FRAMES;
+          mascota.src = imagenes[frameActual].src;
+        }, 1000 / FPS);
+      }
+    })();
+  </script>
 
   <!-- ── lógica TS ─────────────────────────────────────────────────── -->
   <script define:vars={{ apiUrl }}>
@@ -327,60 +391,73 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
 
     const div = document.createElement('div');
     div.dataset.id = nota.nota_id;
-    div.className = `flex items-center gap-4 py-4 ${nota.estado === 'resuelto' ? 'opacity-50' : ''}`;
+    div.className = `flex flex-col py-4 gap-2 ${nota.estado === 'resuelto' ? 'opacity-50' : ''}`;
     div.innerHTML = `
-      <!-- icono tipo -->
-      <div class="flex-none flex h-11 w-11 items-center justify-center rounded-xl text-xl ${TIPO_ICON_BG[nota.tipo] ?? 'bg-gray-50'}">
-        ${TIPO_ICON[nota.tipo] ?? '📌'}
-      </div>
-
-      <!-- info -->
-      <div class="flex-1 min-w-0">
-        <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
-          <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ${TIPO_CHIP[nota.tipo] ?? 'bg-gray-100 text-gray-700'}">
-            ${TIPO_LABEL[nota.tipo] ?? nota.tipo}
-          </span>
-          ${nota.persona ? `<span class="text-sm font-semibold text-gray-800 truncate">${esc(nota.persona)}</span>` : ''}
-          ${nota.valor != null ? `<span class="text-sm font-medium text-gray-600">${moneda(nota.valor)}</span>` : ''}
+      <!-- fila superior: icono + info + fecha + badge -->
+      <div class="flex items-center gap-3">
+        <div class="flex-none flex h-11 w-11 items-center justify-center rounded-xl text-xl ${TIPO_ICON_BG[nota.tipo] ?? 'bg-gray-50'}">
+          ${TIPO_ICON[nota.tipo] ?? '📌'}
         </div>
-        <p class="text-sm text-gray-500 truncate">${esc(nota.detalle ?? '')}</p>
+
+        <div class="flex-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+            <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ${TIPO_CHIP[nota.tipo] ?? 'bg-gray-100 text-gray-700'}">
+              ${TIPO_LABEL[nota.tipo] ?? nota.tipo}
+            </span>
+            ${nota.persona ? `<span class="text-sm font-semibold text-gray-800 truncate">${esc(nota.persona)}</span>` : ''}
+            ${nota.valor != null ? `<span class="text-sm font-medium text-gray-600">${moneda(nota.valor)}</span>` : ''}
+          </div>
+          <p class="text-sm text-gray-500 truncate">${esc(nota.detalle ?? '')}</p>
+        </div>
+
+        <!-- fecha vencimiento (solo desktop) -->
+        <div class="flex-none hidden sm:flex items-center gap-1 text-sm ${venceColor}">
+          <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span>${fv ? fechaCorta(fv) : '—'}</span>
+        </div>
+
+        <!-- estado badge (solo desktop) -->
+        <div class="flex-none hidden sm:block">${estadoBadge(nota.estado)}</div>
       </div>
 
-      <!-- fecha vencimiento -->
-      <div class="flex-none hidden sm:flex items-center gap-1 text-sm ${venceColor}">
-        <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-        <span>${fv ? fechaCorta(fv) : '—'}</span>
-      </div>
+      <!-- fila inferior: fecha móvil + badge móvil + acciones -->
+      <div class="flex items-center justify-between gap-2 pl-14">
+        <div class="flex items-center gap-2 flex-wrap">
+          <!-- fecha en móvil -->
+          ${fv ? `<span class="flex sm:hidden items-center gap-1 text-xs ${venceColor}">
+            <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            ${fechaCorta(fv)}
+          </span>` : ''}
+          <!-- badge en móvil -->
+          <div class="sm:hidden">${estadoBadge(nota.estado)}</div>
+        </div>
 
-      <!-- estado badge -->
-      <div class="flex-none">${estadoBadge(nota.estado)}</div>
-
-      <!-- acciones -->
-      <div class="flex-none flex items-center gap-1.5">
-        ${esBorrador
-          ? `<button data-accion="confirmar" title="Confirmar nota"
-               class="flex items-center gap-1.5 h-8 px-3 rounded-full bg-green-100 text-green-700 hover:bg-green-200 transition text-xs font-semibold">
-               ${SVG_CHECK}<span>Confirmar</span>
-             </button>`
-          : nota.estado === 'activo'
-          ? `<button data-accion="resolver" title="Marcar como resuelto"
-               class="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-600 hover:bg-green-200 transition">
-               ${SVG_CHECK}
-             </button>`
-          : ''}
-        ${(esBorrador || nota.estado === 'activo')
-          ? `<button data-accion="editar" title="Editar nota"
-               class="flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-blue-500 hover:bg-blue-100 transition">
-               ${SVG_PENCIL}
-             </button>`
-          : ''}
-        <button data-accion="eliminar" title="${esBorrador ? 'Descartar' : 'Eliminar'}"
-          class="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 transition">
-          ${SVG_TRASH}
-        </button>
+        <!-- acciones -->
+        <div class="flex items-center gap-1.5">
+          ${esBorrador
+            ? `<button data-accion="confirmar" title="Confirmar nota"
+                 class="flex items-center gap-1.5 h-8 px-3 rounded-full bg-green-100 text-green-700 hover:bg-green-200 transition text-xs font-semibold">
+                 ${SVG_CHECK}<span>Confirmar</span>
+               </button>`
+            : nota.estado === 'activo'
+            ? `<button data-accion="resolver" title="Marcar como resuelto"
+                 class="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 text-green-600 hover:bg-green-200 transition">
+                 ${SVG_CHECK}
+               </button>`
+            : ''}
+          ${(esBorrador || nota.estado === 'activo')
+            ? `<button data-accion="editar" title="Editar nota"
+                 class="flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-blue-500 hover:bg-blue-100 transition">
+                 ${SVG_PENCIL}
+               </button>`
+            : ''}
+          <button data-accion="eliminar" title="${esBorrador ? 'Descartar' : 'Eliminar'}"
+            class="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 text-red-400 hover:bg-red-100 transition">
+            ${SVG_TRASH}
+          </button>
+        </div>
       </div>
     `;
-
     div.querySelectorAll('[data-accion]').forEach(btn =>
       btn.addEventListener('click', () => onAccion(nota.nota_id, btn.dataset.accion, div, nota))
     );
@@ -426,7 +503,7 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
         </svg>
       </div>
       <p class="text-base font-semibold text-gray-700">No tienes pendientes para hoy</p>
-      <p class="text-sm text-gray-400">¡Todo al día! 🎉</p>
+      <p class="text-base text-gray-700">¡Todo al día! 🎉</p>
     `;
     return d;
   }
@@ -592,10 +669,18 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
         }
       });
       document.addEventListener('renderizar-notas', (e) => {
-        const lista = document.getElementById('lista-notas-completa');
-        if (!lista) return;
-        lista.innerHTML = '';
-        e.detail.forEach(n => lista.appendChild(crearFilaNota(n, onAccion)));
+        // El evento puede venir de lista-notas-completa (Mis notas) o de lista-notas (Inicio)
+        const listaCompleta = document.getElementById('lista-notas-completa');
+        const listaInicio   = document.getElementById('lista-notas');
+        const origen = e.target?.id;
+
+        if (origen === 'lista-notas' && listaInicio) {
+          listaInicio.innerHTML = '';
+          e.detail.forEach(n => listaInicio.appendChild(crearFilaNota(n, onAccion)));
+        } else if (listaCompleta) {
+          listaCompleta.innerHTML = '';
+          e.detail.forEach(n => listaCompleta.appendChild(crearFilaNota(n, onAccion)));
+        }
       });
     }
   }
@@ -647,6 +732,9 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
       const dest = a.dataset.nav;
       activarSeccion(dest);
       cerrarSidebar();
+      // foco automático al llegar a cada sección
+      if (dest === 'inicio')    setTimeout(() => document.getElementById('texto')?.focus(), 50);
+      if (dest === 'preguntar') setTimeout(() => document.getElementById('pregunta-txt')?.focus(), 50);
     });
   });
 
@@ -792,6 +880,8 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
     box.classList.add('hidden');
     try {
       const r = await apiFetch('POST', 'preguntas', { texto: txt });
+      document.getElementById('pregunta-txt').value = '';
+      document.getElementById('pregunta-count').textContent = '0 / 300';
       box.textContent = r.respuesta;
       box.classList.remove('hidden');
     } catch (e) {
@@ -851,6 +941,7 @@ const apiUrl = import.meta.env.VITE_API_URL ?? '';
   // ── arranque ──────────────────────────────────────────────────────────────────
   activarSeccion('inicio');
   cargarNotas();
+  document.getElementById('texto')?.focus();
   </script>
 
 </body>

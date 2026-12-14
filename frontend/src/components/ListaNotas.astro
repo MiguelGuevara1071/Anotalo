@@ -8,12 +8,79 @@
       <svg class="h-5 w-5 text-purple-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
       Mis notas
     </h2>
-    <button class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 transition">
-      Más recientes
-      <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-    </button>
+    <div class="relative">
+      <button
+        id="btn-orden-inicio"
+        class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-base font-medium text-gray-700 hover:bg-gray-50 transition"
+      >
+        <span id="orden-label-inicio">Más recientes</span>
+        <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div id="menu-orden-inicio" class="hidden absolute right-0 mt-1 w-44 rounded-xl border border-gray-100 bg-white shadow-lg z-10 overflow-hidden">
+        <button data-orden-inicio="recientes" class="btn-orden-inicio w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">Más recientes</button>
+        <button data-orden-inicio="antiguos"  class="btn-orden-inicio w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">Más antiguos</button>
+        <button data-orden-inicio="valor_desc" class="btn-orden-inicio w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">Mayor valor</button>
+        <button data-orden-inicio="valor_asc"  class="btn-orden-inicio w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">Menor valor</button>
+        <button data-orden-inicio="vence"      class="btn-orden-inicio w-full text-left px-4 py-2.5 text-base text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition">Próximos a vencer</button>
+      </div>
+    </div>
   </div>
   <div id="lista-notas" class="flex flex-col divide-y divide-gray-100">
     <p class="py-6 text-center text-sm text-gray-400">Cargando…</p>
   </div>
 </div>
+
+<script>
+  const ORDEN_LABELS_INICIO = {
+    recientes:  'Más recientes',
+    antiguos:   'Más antiguos',
+    valor_desc: 'Mayor valor',
+    valor_asc:  'Menor valor',
+    vence:      'Próximos a vencer',
+  };
+
+  let ordenInicioActivo = 'recientes';
+
+  const btnOrdenInicio  = document.getElementById('btn-orden-inicio');
+  const menuOrdenInicio = document.getElementById('menu-orden-inicio');
+
+  btnOrdenInicio?.addEventListener('click', e => {
+    e.stopPropagation();
+    menuOrdenInicio?.classList.toggle('hidden');
+  });
+
+  document.addEventListener('click', () => menuOrdenInicio?.classList.add('hidden'));
+
+  document.querySelectorAll('.btn-orden-inicio').forEach(btn => {
+    btn.addEventListener('click', () => {
+      ordenInicioActivo = btn.dataset.ordenInicio;
+      document.getElementById('orden-label-inicio').textContent = ORDEN_LABELS_INICIO[ordenInicioActivo];
+      menuOrdenInicio?.classList.add('hidden');
+
+      document.querySelectorAll('.btn-orden-inicio').forEach(b => {
+        b.classList.toggle('text-purple-600', b.dataset.ordenInicio === ordenInicioActivo);
+        b.classList.toggle('font-semibold',   b.dataset.ordenInicio === ordenInicioActivo);
+      });
+
+      // Ordenar y re-renderizar la lista de inicio
+      const notas = window._misNotasCache ?? [];
+      const ordenadas = [...notas].sort((a, b) => {
+        if (ordenInicioActivo === 'recientes')  return (b.creado_en ?? b.nota_id) > (a.creado_en ?? a.nota_id) ? 1 : -1;
+        if (ordenInicioActivo === 'antiguos')   return (a.creado_en ?? a.nota_id) > (b.creado_en ?? b.nota_id) ? 1 : -1;
+        if (ordenInicioActivo === 'valor_desc') return (b.valor ?? -1) - (a.valor ?? -1);
+        if (ordenInicioActivo === 'valor_asc')  return (a.valor ?? Infinity) - (b.valor ?? Infinity);
+        if (ordenInicioActivo === 'vence') {
+          const fa = a.fecha_vencimiento ?? '9999';
+          const fb = b.fecha_vencimiento ?? '9999';
+          return fa > fb ? 1 : fa < fb ? -1 : 0;
+        }
+        return 0;
+      });
+
+      const lista = document.getElementById('lista-notas');
+      if (lista) {
+        lista.dispatchEvent(new CustomEvent('renderizar-notas', { detail: ordenadas, bubbles: true }));
+      }
+    });
+  });
+</script>
