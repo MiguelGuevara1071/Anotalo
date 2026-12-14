@@ -50,6 +50,8 @@ override.tf.json
 terraform.rc
 plan.out
 tfplan
+tf_output.txt
+tf_plan.txt
 
 # ---------- AWS / secretos ----------
 .aws/
