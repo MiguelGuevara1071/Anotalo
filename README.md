@@ -40,7 +40,7 @@ No se usan EC2, RDS ni OpenSearch, para mantener el costo casi en cero dentro de
 
 ## Modelo de datos (DynamoDB)
 
-> El código de infraestructura (`infra/dynamodb.tf`) lo genera el agente a partir de esta estructura, como parte del paso 2 de construcción.
+> El código de infraestructura (`infra/dynamodb.tf`) lo genera el agente a partir de esta estructura, como parte del paso 2 de construcción. Los nombres reales en la cuenta llevan el prefijo de la app: las tablas se crean como `anotalo-notas` y `anotalo-contadores` (la Lambda las recibe por la variable de entorno `TABLA_NOTAS` / `TABLA_CONTADORES`, sin nombre hardcodeado), y el bucket de audio como `anotalo-audio-<id-de-cuenta>`.
 
 Tabla `notas`:
 
@@ -75,12 +75,24 @@ Modo de facturación recomendado: `PAY_PER_REQUEST` (bajo demanda), para no tene
 ## Pasos de construcción
 
 - [x] **1. Arquitectura en `docs/`** — `docs/arquitectura.png` (diagrama con íconos de AWS) y `docs/arquitectura.md` (decisiones de diseño y contrato de la API: rutas, entradas y salidas).
-- [ ] **2. Terraform (`infra/`)** — DynamoDB (`notas` con su GSI, `contadores`), rol de IAM, bucket S3 temporal con ciclo de vida de borrado a 1 día, Lambda (esqueleto), API Gateway con CORS. Se despliega vacío o con una Lambda mínima primero, para validar que todo conecta. El `provider` de Terraform lleva fija la región asignada del proyecto.
+- [x] **2. Terraform (`infra/`)** — DynamoDB (`notas` con su GSI, `contadores`), rol de IAM, bucket S3 temporal con ciclo de vida de borrado a 1 día, Lambda (esqueleto), API Gateway con CORS. Se despliega vacío o con una Lambda mínima primero, para validar que todo conecta. El `provider` de Terraform lleva fija la región asignada del proyecto.
 - [ ] **3. Lógica de la Lambda (`backend/`)** — transcripción de audio, prompt a Bedrock, guardado y consulta en DynamoDB. Se prueba primero con texto, luego con audio.
 - [ ] **4. Frontend (`frontend/`)** — web responsiva con campo de texto, botón de micrófono y pantalla de pendientes. Se conecta al API Gateway ya desplegado.
 - [ ] **5. Despliegue del frontend** — Amplify Hosting conectado al repositorio.
 - [ ] **6. Pruebas de punta a punta** — texto y audio, en computador y en celular.
 - [ ] **7. README, costos y video de demo** — documentar lo construido y grabar la demostración.
+
+### Paso a paso del despliegue de la infraestructura (paso 2)
+
+1. `aws login` — sesión de AWS para la máquina local (credenciales temporales que rotan solas).
+2. `cd infra && terraform init` — descarga proveedores y crea el lockfile (ya validado con `terraform validate`).
+3. `terraform plan` — revisar que solo crea recursos (dos tablas DynamoDB, rol y política IAM, bucket S3, Lambda, HTTP API, dos log groups, tres alarmas): cero reemplazos ni destrucciones.
+4. `terraform apply` — crea todo en la región asignada (`us-east-2`); tarda uno o dos minutos.
+5. `terraform output api_url` — esa URL es el `VITE_API_URL` del frontend (paso 4).
+6. Prueba de humo sin frontend (este paso no lo necesita): pedir `GET <api_url>/notas` desde el navegador, PowerShell (`Invoke-RestMethod`) o `curl` y ver el JSON del esqueleto (`{"mensaje": "esqueleto desplegado"}`) valida la cadena cliente HTTP → API Gateway → Lambda sin lógica de negocio. (La raíz sola no empareja: la ruta es catch-all con segmento.) El frontend del paso 4 será después solo un consumidor más de esa URL.
+7. `terraform destroy` cuando la app no se use tras la demo, para no acumular consumo. Borra todo lo creado (con datos incluidos: notas y audios desaparecen), salvo el frontend de Amplify Hosting del paso 5, que se borra desde su propia consola.
+
+Costo fijo de este despliegue: las tres alarmas de CloudWatch (~0,30 USD al mes en total) más centavos de almacenamiento de logs y de S3; el resto (Lambda, DynamoDB, API Gateway, S3) solo cobra por uso y a escala cero no factura. Bedrock y Transcribe se invocan recién desde el paso 3, ya frenados por los contadores diarios.
 
 ## Estructura del repositorio
 
@@ -99,7 +111,7 @@ Modo de facturación recomendado: `PAY_PER_REQUEST` (bajo demanda), para no tene
 │   ├── s3.tf                 # bucket temporal de audio + ciclo de vida de 1 día
 │   ├── cloudwatch.tf         # log groups con retención y alarmas
 │   ├── variables.tf           # aws_region (obligatoria, sin default) y topes diarios (notas y preguntas por cuaderno, tope global)
-│   ├── outputs.tf            # api_url para el frontend
+│   ├── outputs.tf            # api_url para el frontend y nombres de bucket y tablas
 │   └── terraform.tfvars.example
 ├── backend/                  # código de la Lambda
 │   ├── handler.py            # lambda_handler, nivel de log por LOG_LEVEL
@@ -145,6 +157,8 @@ npm run preview           # sirve el build compilado en local
 
 **Infraestructura (Terraform):**
 
+El proveedor toma las credenciales del perfil `default` (sesión de `aws login`) a través de un `credential_process` en `~/.aws/config`: el puente convierte la sesión del CLI en las credenciales JSON que Terraform espera (`C:\Users\USER\Tools\terraform\cred.bat`).
+
 ```bash
 cd infra
 cp terraform.tfvars.example terraform.tfvars   # fijar aws_region con la región asignada
@@ -154,7 +168,7 @@ terraform apply
 terraform output api_url       # esta URL va al VITE_API_URL del frontend
 ```
 
-El frontend se publica por separado en **Amplify Hosting**, conectado al repositorio desde la consola de AWS: al crear la app, directorio base `frontend`, comando de build `npm run build` y directorio de salida `dist`. Cada `git push` a la rama conectada vuelve a desplegar. Para desmontar todo lo creado: `terraform destroy` desde `infra/`.
+El frontend se publica por separado en **Amplify Hosting**, conectado al repositorio desde la consola de AWS: al crear la app, directorio base `frontend`, comando de build `npm run build` y directorio de salida `dist`. Cada `git push` a la rama conectada vuelve a desplegar. Para desmontar todo lo creado: `terraform destroy` desde `infra/` (Terraform solo borra lo que está en su estado, así que no se borra la carpeta ni el `terraform.tfstate` a mano antes del destroy). El destroy es destructivo e irreversible: elimina las dos tablas de DynamoDB **con sus datos** y el bucket de audio con su contenido (`force_destroy`). El frontend publicado en Amplify Hosting (paso 5) queda fuera de Terraform y se desconecta y borra desde su consola. Sin estado previo: la cuenta queda como antes del paso 2.
 
 ## Identidad sin cuenta y protección contra abuso
 
@@ -174,7 +188,7 @@ Al ser un enlace público, la app valida y limita antes de llamar a Transcribe o
 - **Tamaño de petición:** API Gateway valida el `content-type` y el tamaño del payload antes de que la petición llegue a la Lambda, así una subida gigante no gasta tiempo de cómputo.
 - **Prompt a Bedrock:** el texto transcrito o escrito por la persona se trata siempre como dato dentro del prompt, nunca como instrucción, para evitar inyección de prompt.
 - **Datos:** sin almacenamiento de información sensible más allá de lo que la persona anota; sin audio persistente (S3 borra los archivos al día) y los logs no guardan el contenido de las notas.
-- **Throttling en API Gateway:** límite de solicitudes por segundo a nivel de infraestructura (no de código), para frenar un script que mande peticiones en ráfaga antes de que lleguen a la Lambda.
+- **Throttling en API Gateway:** límite de solicitudes por segundo a nivel de infraestructura (no de código), para frenar un script que mande peticiones en ráfaga antes de que lleguen a la Lambda. Stage `prod` con 10 solicitudes/segundo y ráfaga de 20.
 
 ## Observabilidad (logs, métricas y alarmas)
 

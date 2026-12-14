@@ -1,6 +1,21 @@
 # Anótalo — salidas de Terraform.
-# TODO (paso 2): output api_url (URL del HTTP API) para conectar el frontend.
+
 output "api_url" {
-  description = "Se define en el paso 2 junto con el API Gateway."
-  value       = "TODO"
+  description = "URL del HTTP API (stage prod): valor de VITE_API_URL del frontend."
+  value       = aws_apigatewayv2_stage.prod.invoke_url
+}
+
+output "bucket_audio" {
+  description = "Nombre del bucket S3 temporal de audio."
+  value       = aws_s3_bucket.audio.bucket
+}
+
+output "tabla_notas" {
+  description = "Nombre de la tabla DynamoDB de notas."
+  value       = aws_dynamodb_table.notas.name
+}
+
+output "tabla_contadores" {
+  description = "Nombre de la tabla DynamoDB de contadores."
+  value       = aws_dynamodb_table.contadores.name
 }

@@ -27,6 +27,7 @@ venv/
 .ruff_cache/
 
 # Artefactos de empaquetado de la Lambda (los genera terraform/build, no van al repo)
+infra/build/
 backend/*.zip
 backend/package/
 
