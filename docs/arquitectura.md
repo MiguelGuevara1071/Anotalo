@@ -151,7 +151,7 @@ Solo notas del cuaderno de la cabecera, con `estado` en `borrador` / `activo` / 
 
 ### `GET /vence-hoy` — pantalla de inicio
 
-Respuesta `200` igual a `GET /notas`, con las notas cuyo `fecha_vencimiento` es la fecha del día en la zona horaria de la app (ver Límites). La consulta usa el GSI por `fecha_vencimiento` y filtra por el cuaderno de la cabecera y por `estado = "activo"`: sin ese filtro, borradores y resueltas con fecha del día colarían como vencimientos.
+Respuesta `200` igual a `GET /notas`, con las notas cuyo `fecha_vencimiento` coincide con la fecha local del navegador de la persona (cabecera `x-fecha-local`, ver Límites). La consulta usa el GSI por `fecha_vencimiento` y filtra por el cuaderno de la cabecera y por `estado = "activo"`: sin ese filtro, borradores y resueltas con fecha del día colarían como vencimientos.
 
 ### `POST /preguntas` — consultar los pendientes
 
@@ -195,7 +195,7 @@ El `413 PAYLOAD_GRANDE` lo emite la Lambda cuando el audio excede 4 MB dentro de
 
 API Gateway valida `content-type` y tamaño del payload antes de llegar a la Lambda, y el stage lleva throttling por segundo. El texto de la persona nunca entra al prompt de Bedrock como instrucción, y los logs no registran contenido de notas.
 
-Los «días» de los contadores y la fecha de «vence hoy» se calculan en la zona horaria fija de la app (`America/Bogota`, público objetivo en Colombia), no en UTC, para que el corte diario no caiga a media tarde para quien la usa; la Lambda la lee de la variable de entorno `TZ_APP`, así que cambiar de público es cambiar esa variable y nada más. Los topes por cuaderno (20 notas, 30 preguntas) también llegan como variables de Terraform.
+Los «días» de los contadores y la fecha de «vence hoy» los determina la **fecha local del navegador de la persona**, enviada en la cabecera `x-fecha-local: YYYY-MM-DD` de cada petición (el frontend usa `new Date().toLocaleDateString('sv')`, que da `YYYY-MM-DD` nativo en todos los navegadores). La Lambda la lee directamente: funciona igual para Colombia, México, España o cualquier otro país. Si la cabecera no llega, cae al cálculo con `TZ_APP` (`America/Bogota` por defecto) como respaldo. Los topes por cuaderno (20 notas, 30 preguntas) también llegan como variables de Terraform.
 
 ## Fuera de alcance (decisiones de "no")
 
