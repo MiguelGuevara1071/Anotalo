@@ -31,13 +31,13 @@ Navegador → Amplify Hosting → API Gateway → Lambda → S3 / Transcribe / B
 
 | Servicio | Rol |
 |---|---|
+| **AWS Amplify Hosting** | Publicación del frontend estático — punto de entrada del usuario |
 | **Amazon API Gateway (HTTP API)** | Entrada HTTPS con CORS restringido y throttling por ruta |
 | **AWS Lambda** | Backend completo: validación, flujo de negocio, integración con LLM |
 | **Amazon DynamoDB** | Notas y contadores de límites diarios |
 | **Amazon S3** | Audio temporal durante la transcripción (TTL 1 día) |
 | **Amazon Transcribe** | Convierte nota de voz en texto |
 | **Amazon Bedrock** | LLM primario — Nova Micro con fallback a Nova Lite |
-| **AWS Amplify Hosting** | Publicación del frontend estático |
 | **Amazon CloudWatch** | Logs de acceso, métricas y alarmas |
 | **IAM** | Rol de ejecución de Lambda con permisos mínimos |
 
@@ -232,7 +232,7 @@ Terraform empaqueta la Lambda automáticamente con `scripts/build_lambda.py` al 
 ```bash
 cd tests
 python test_handler.py      # handler con AWS mockeado y LLM real (4 casos)
-python test_extraccion.py   # 35 casos: valores, fechas, monedas, tipos
+python test_extraccion.py   # casos: valores, fechas, monedas, tipos
 python prueba.py            # prueba interactiva del LLM desde consola
 ```
 
