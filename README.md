@@ -26,7 +26,7 @@ Mucha gente lleva sus cuentas de memoria o en un cuaderno físico. Anótalo digi
 ![Arquitectura](docs/arquitectura.png)
 
 ```
-Navegador → API Gateway → Lambda → S3 / Transcribe / Bedrock → DynamoDB
+Navegador → Amplify Hosting → API Gateway → Lambda → S3 / Transcribe / Bedrock → DynamoDB
 ```
 
 | Servicio | Rol |
